@@ -41,9 +41,12 @@ export function DecisionSummary({ decision }: { decision: Decision }) {
           <PanelHeader
             id="side-effects-title"
             title={decision.status === "keep" ? `If you switched to ${chal}` : `Side effects of ${chal}`}
-            subtitle={`Other rates and averages compared with ${ref}. These have no significance test, so “Watch” means check it before rolling out.`}
+            subtitle={`Other rates and averages compared with ${ref}.`}
           />
           <SideEffects items={decision.sideEffects} />
+          {decision.sideEffects.length > 0 && (
+            <p className="px-5 pb-5 text-xs text-muted">These have no significance test, so “Watch” means check it before rolling out.</p>
+          )}
         </Panel>
         <Panel labelledBy="markets-title">
           <PanelHeader id="markets-title" title="Market by market" subtitle={`Conversion rate of ${chal} compared with ${ref} in each market.`} />

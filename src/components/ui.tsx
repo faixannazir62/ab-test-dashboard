@@ -17,7 +17,7 @@ export function Panel({ children, className, labelledBy }: { children: ReactNode
 export function PanelHeader({ id, title, subtitle, actions }: { id?: string; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
-      <div className="max-w-prose">
+      <div className="min-w-0">
         <h2 id={id} className="text-lg font-semibold text-ink">{title}</h2>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>

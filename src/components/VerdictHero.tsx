@@ -57,8 +57,8 @@ export function VerdictHero({ test, baseline, comparison, marketLabel }: Props) 
     <section aria-labelledby="verdict" className="pb-2 pt-2">
       <p className="text-sm text-muted">{test.name}</p>
 
-      <h2 id="verdict" className="display mt-2 max-w-[30ch] text-ink">{v.headline}</h2>
-      {v.detail && <p className="mt-3 max-w-prose text-base text-muted">{v.detail}</p>}
+      <h2 id="verdict" className="display mt-2 text-ink">{v.headline}</h2>
+      {v.detail && <p className="mt-3 text-base text-muted">{v.detail}</p>}
 
       <ul className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
         <li>
