@@ -95,16 +95,3 @@ export function buildComparison(
 
   return { rows, srm, sessionsByVariant };
 }
-
-/* ------------------------------------------------------------------ */
-/* Chart data                                                          */
-/* ------------------------------------------------------------------ */
-
-/**
- * Metrics whose change vs the baseline is meaningful on its own: rates and
- * averages. Totals (sums) are left out because they mostly reflect how much
- * traffic each variant got.
- */
-export function liftRows(comparison: Comparison): ComparisonRow[] {
-  return comparison.rows.filter((r) => !r.isVolume && r.cells.some((c) => !c.isBaseline && c.lift !== null));
-}

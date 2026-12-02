@@ -5,13 +5,14 @@ import { segmentsFor } from "@/lib/analysis";
 import { GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import type { MetricGroup } from "@/lib/types";
 import { buildComparison } from "@/lib/view-model";
+import { buildDecision } from "@/lib/decision";
 import { ComparisonTable } from "./ComparisonTable";
 import { useData } from "./DataProvider";
 import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
 import { UploadDialog } from "./UploadDialog";
 import { VerdictHero } from "./VerdictHero";
-import { Visuals } from "./Visuals";
+import { DecisionSummary } from "./DecisionSummary";
 import { FieldLabel, inputClass, Segmented } from "./ui";
 
 export interface InitialFilters {
@@ -126,6 +127,11 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     // eslint-disable-next-line react-hooks/exhaustive-deps -- arrays are derived from the keys below
     [index, test?.id, segments.join(), variants.join(), safeBaseline, defs, labelOf],
   );
+  const decision = useMemo(
+    () => (test && comparison ? buildDecision(index, test.id, test.variants, segments, comparison, safeBaseline, defs, labelOf) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- segments are derived from the keys below
+    [index, test, comparison, safeBaseline, defs, labelOf],
+  );
   const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def)) ?? [];
 
   // ---- Actions ----
@@ -213,7 +219,7 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         marketLabel={marketLabel}
       />
 
-      <Visuals comparison={comparison} allVariants={test.variants} baseline={safeBaseline} />
+      {decision && <DecisionSummary decision={decision} />}
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-4">

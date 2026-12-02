@@ -348,31 +348,83 @@ describe("multi-period data (several periods in one file are combined)", () => {
   });
 });
 
-describe("chart data", () => {
+describe("decision summary", () => {
   /** Independent total straight from the CSV text, not through the app's aggregation. */
-  const rawSum = (test: string, variant: string, metric: string) =>
+  const rawSum = (test: string, variant: string, metric: string, market?: string) =>
     csv
       .split("\n")
       .slice(1)
       .map((l) => l.split(","))
-      .filter((c) => c[1] === test && c[3] === variant && c[7] === metric)
+      .filter((c) => c[1] === test && c[3] === variant && c[7] === metric && (!market || c[4] === market))
       .reduce((s, c) => s + Number(c[8]), 0);
 
-  it("lift chart leaves out totals and keeps rates and averages", async () => {
-    const { buildComparison, liftRows } = await import("../view-model");
-    const c = buildComparison(index, "T001-EXAMPLE", segs("T001-EXAMPLE", ["US", "GB", "CA"]), ["Control", "V2-FAQ"], "Control", defs, labelOf);
-    const keys = liftRows(c).map((r) => r.def.key);
-    expect(keys).toContain("conversion_rate");
-    expect(keys).toContain("aov");
-    expect(keys).toContain("revenue_per_visitor");
-    expect(keys).not.toContain("sessions");
-    expect(keys).not.toContain("revenue");
-    // Lifts agree with an independent recount straight from the CSV text.
-    const lift = (k: string) => liftRows(c).find((r) => r.def.key === k)!.cells[1].lift!;
-    const aov = (v: string) => rawSum("T001-EXAMPLE", v, "revenue") / rawSum("T001-EXAMPLE", v, "purchases");
+  const decide = async (test: string, markets: string[], baseline: string) => {
+    const { buildComparison } = await import("../view-model");
+    const { buildDecision } = await import("../decision");
+    const t = testOf(test);
+    const sg = segs(test, markets);
+    const c = buildComparison(index, test, sg, t.variants, baseline, defs, labelOf);
+    return buildDecision(index, test, t.variants, sg, c, baseline, defs, labelOf)!;
+  };
+
+  it("T001: ship V2-FAQ, with revenue impact recounted from the raw CSV", async () => {
+    const d = await decide("T001-EXAMPLE", ["US", "GB", "CA"], "Control");
+    expect(d.status).toBe("ship");
+    expect(d.challenger).toBe("V2-FAQ");
     const rpv = (v: string) => rawSum("T001-EXAMPLE", v, "revenue") / rawSum("T001-EXAMPLE", v, "sessions");
-    expect(lift("aov")).toBeCloseTo(aov("V2-FAQ") / aov("Control") - 1, 12);
-    expect(lift("revenue_per_visitor")).toBeCloseTo(rpv("V2-FAQ") / rpv("Control") - 1, 12);
+    const visitors = rawSum("T001-EXAMPLE", "Control", "sessions") + rawSum("T001-EXAMPLE", "V2-FAQ", "sessions");
+    expect(d.revenue!.sessions).toBe(visitors);
+    expect(d.revenue!.days).toBe(21);
+    expect(d.revenue!.duringTest).toBeCloseTo((rpv("V2-FAQ") - rpv("Control")) * visitors, 6); // ≈ $14,000
+    expect(d.revenue!.per30Days).toBeCloseTo(((rpv("V2-FAQ") - rpv("Control")) * visitors * 30) / 21, 6); // ≈ $20,000
+    expect(d.interval!.low).toBeCloseTo(0.044848, 5);
+    expect(d.interval!.high).toBeCloseTo(0.200447, 5);
+  });
+
+  it("T001: each market gets its own conversion test", async () => {
+    const d = await decide("T001-EXAMPLE", ["US", "GB", "CA"], "Control");
+    const m = (k: string) => d.markets.find((x) => x.market === k)!;
+    const cr = (v: string, mk: string) => rawSum("T001-EXAMPLE", v, "purchases", mk) / rawSum("T001-EXAMPLE", v, "sessions", mk);
+    expect(d.markets).toHaveLength(3);
+    for (const mk of ["US", "GB", "CA"]) expect(m(mk).lift).toBeCloseTo(cr("V2-FAQ", mk) / cr("Control", mk) - 1, 12);
+    expect(m("US").outcome).toBe("better");
+    expect(m("US").pValue).toBeCloseTo(0.0175, 3);
+    expect(m("GB").outcome).toBe("unclear");
+    expect(m("CA").outcome).toBe("unclear");
+  });
+
+  it("side effects list every other rate or average, never totals or the headline metrics", async () => {
+    const d = await decide("T001-EXAMPLE", ["US", "GB", "CA"], "Control");
+    const keys = d.sideEffects.map((s) => s.def.key);
+    const expected = defs.filter((x) => x.aggregation.kind !== "sum" && !["conversion_rate", "revenue_per_visitor"].includes(x.key)).map((x) => x.key);
+    expect(keys).toEqual(expected);
+    expect(keys).toContain("aov");
+    expect(keys).not.toContain("sessions");
+    const aov = (v: string) => rawSum("T001-EXAMPLE", v, "revenue") / rawSum("T001-EXAMPLE", v, "purchases");
+    const s = d.sideEffects.find((x) => x.def.key === "aov")!;
+    expect(s.lift).toBeCloseTo(aov("V2-FAQ") / aov("Control") - 1, 12);
+    expect(s.direction).toBe("worse"); // AOV dipped 1.14%
+  });
+
+  it("T002 against V1-Headline: keep the baseline when every challenger is significantly worse", async () => {
+    const d = await decide("T002-EXAMPLE", ["US", "AU"], "V1-Headline");
+    expect(d.status).toBe("keep");
+    expect(d.challenger).toBe("Control"); // the closest challenger
+    expect(d.revenue!.days).toBe(14);
+    expect(d.revenue!.per30Days).toBeCloseTo(-30679.58, 1);
+  });
+
+  it("T002 against Control: ship the significant winner", async () => {
+    const d = await decide("T002-EXAMPLE", ["US", "AU"], "Control");
+    expect(d.status).toBe("ship");
+    expect(d.challenger).toBe("V1-Headline");
+  });
+
+  it("keep testing when the lead could be chance (GB only)", async () => {
+    const d = await decide("T001-EXAMPLE", ["GB"], "Control");
+    expect(d.status).toBe("unclear");
+    expect(d.challenger).toBe("V2-FAQ");
+    expect(d.interval!.low).toBeLessThan(0);
   });
 });
 
