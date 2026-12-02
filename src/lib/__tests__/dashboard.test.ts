@@ -347,3 +347,73 @@ describe("multi-period data (several periods in one file are combined)", () => {
     expect(p.warnings.some((w) => /overlaps/.test(w.message))).toBe(true);
   });
 });
+
+describe("chart data", () => {
+  /** Independent total straight from the CSV text, not through the app's aggregation. */
+  const rawSum = (test: string, variant: string, metric: string) =>
+    csv
+      .split("\n")
+      .slice(1)
+      .map((l) => l.split(","))
+      .filter((c) => c[1] === test && c[3] === variant && c[7] === metric)
+      .reduce((s, c) => s + Number(c[8]), 0);
+
+  it("funnel shares match counts summed from the CSV", async () => {
+    const { buildComparison, funnelSteps } = await import("../view-model");
+    const c = buildComparison(index, "T001-EXAMPLE", segs("T001-EXAMPLE", ["US", "GB", "CA"]), ["Control", "V2-FAQ"], "Control", defs, labelOf);
+    const steps = funnelSteps(c);
+    expect(steps.map((s) => s.key)).toEqual(["add_to_cart", "checkout_started", "purchases"]);
+    for (const v of ["Control", "V2-FAQ"]) {
+      const sessions = rawSum("T001-EXAMPLE", v, "sessions");
+      const cart = rawSum("T001-EXAMPLE", v, "add_to_cart");
+      const checkout = rawSum("T001-EXAMPLE", v, "checkout_started");
+      const purchases = rawSum("T001-EXAMPLE", v, "purchases");
+      const val = (k: string) => steps.find((s) => s.key === k)!.values.find((x) => x.variant === v)!;
+      expect(val("add_to_cart").count).toBe(cart);
+      expect(val("add_to_cart").shareOfSessions).toBeCloseTo(cart / sessions, 12);
+      expect(val("add_to_cart").fromPrevious).toBeCloseTo(cart / sessions, 12);
+      expect(val("checkout_started").fromPrevious).toBeCloseTo(checkout / cart, 12);
+      expect(val("purchases").shareOfSessions).toBeCloseTo(purchases / sessions, 12); // = conversion rate
+      expect(val("purchases").fromPrevious).toBeCloseTo(purchases / checkout, 12);
+    }
+    expect(rawSum("T001-EXAMPLE", "Control", "purchases") / rawSum("T001-EXAMPLE", "Control", "sessions")).toBeCloseTo(1302 / 33700, 12);
+  });
+
+  it("funnel is empty without sessions or with fewer than two steps", async () => {
+    const { buildComparison, funnelSteps } = await import("../view-model");
+    const p = parseAbCsv(["test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format", "T,T,A,US,2026-01-01,2026-01-02,sessions,100,integer", "T,T,A,US,2026-01-01,2026-01-02,purchases,5,integer"].join("\n"));
+    const d = buildMetricDefinitions(p.rows);
+    const t = listTests(p.rows)[0];
+    const c = buildComparison(buildIndex(p.rows), "T", segmentsFor(t, ["US"]), ["A"], "A", d, humanize);
+    expect(funnelSteps(c)).toEqual([]);
+  });
+
+  it("lift chart leaves out totals and keeps rates and averages", async () => {
+    const { buildComparison, liftRows } = await import("../view-model");
+    const c = buildComparison(index, "T001-EXAMPLE", segs("T001-EXAMPLE", ["US", "GB", "CA"]), ["Control", "V2-FAQ"], "Control", defs, labelOf);
+    const keys = liftRows(c).map((r) => r.def.key);
+    expect(keys).toContain("conversion_rate");
+    expect(keys).toContain("aov");
+    expect(keys).toContain("revenue_per_visitor");
+    expect(keys).not.toContain("sessions");
+    expect(keys).not.toContain("revenue");
+  });
+});
+
+describe("built-in ratios from their inputs only", () => {
+  it("adds conversion rate, AOV and revenue per visitor when the file has only counts", () => {
+    const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
+    const r = (v: string, m: string, val: number, f = "integer") => `T,T,${v},US,2026-01-01,2026-01-07,${m},${val},${f}`;
+    const p = parseAbCsv([H, r("A", "sessions", 1000), r("A", "purchases", 40), r("A", "revenue", 2000, "currency_usd")].join("\n"));
+    const d = buildMetricDefinitions(p.rows);
+    const t = listTests(p.rows)[0];
+    const val = (k: string) => computeMetric(buildIndex(p.rows), "T", "A", segmentsFor(t, ["US"]), d.find((x) => x.key === k)!, humanize).value;
+    expect(d.find((x) => x.key === "conversion_rate")?.format).toBe("rate");
+    expect(d.find((x) => x.key === "aov")?.format).toBe("currency_usd");
+    expect(d.find((x) => x.key === "revenue_per_visitor")?.format).toBe("currency_usd");
+    expect(val("conversion_rate")).toBeCloseTo(0.04, 12);
+    expect(val("aov")).toBeCloseTo(50, 12);
+    expect(val("revenue_per_visitor")).toBeCloseTo(2, 12);
+    expect(qualityChecks(buildIndex(p.rows), d).filter((q) => q.severity === "warning")).toEqual([]);
+  });
+});

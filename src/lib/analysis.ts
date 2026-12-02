@@ -155,7 +155,7 @@ export function computeMetric(
   const reportedIn = segments.filter((s) => data.get(s)?.has(def.key));
   const agg = def.aggregation;
 
-  if (!segments.length) return { value: null, method: "No data in the selected dates and markets" };
+  if (!segments.length) return { value: null, method: "No data for the selected markets" };
 
   if (agg.kind === "ratio") {
     const num = sumOf(segments, data, agg.numerator);

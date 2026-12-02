@@ -11,6 +11,7 @@ import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
 import { UploadDialog } from "./UploadDialog";
 import { VerdictHero } from "./VerdictHero";
+import { Visuals } from "./Visuals";
 import { FieldLabel, inputClass, Segmented } from "./ui";
 
 export interface InitialFilters {
@@ -92,7 +93,10 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
   const safeBaseline = test?.variants.includes(baseline) ? baseline : test?.variants[0] ?? "";
   const variants = (test?.variants ?? []).filter((v) => v === safeBaseline || !hidden.includes(v));
   const selectedMarkets = safeMarket === ALL ? test?.markets ?? [] : [safeMarket];
-  const marketLabel = safeMarket === ALL ? `All markets: ${(test?.markets ?? []).join(", ")}` : `${safeMarket} only`;
+  const allMarkets = test?.markets ?? [];
+  // Name the markets while the list is short; just count them once it is long.
+  const marketLabel =
+    safeMarket !== ALL ? `${safeMarket} only` : allMarkets.length <= 6 ? `All markets: ${allMarkets.join(", ")}` : `All ${allMarkets.length} markets`;
 
   // All of the test's reporting periods are combined.
   const segments = test ? segmentsFor(test, selectedMarkets) : [];
@@ -150,12 +154,23 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         </div>
         <div className="shrink-0">
           <FieldLabel id="market-label">Market</FieldLabel>
-          <Segmented
-            label="Market"
-            value={safeMarket}
-            onChange={setMarket}
-            options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
-          />
+          {/* Buttons for a few markets; a dropdown once there are too many to fit the row. */}
+          {test.markets.length <= 5 ? (
+            <Segmented
+              label="Market"
+              value={safeMarket}
+              onChange={setMarket}
+              options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
+            />
+          ) : (
+            <Select
+              labelId="market-label"
+              className="w-40"
+              value={safeMarket}
+              onChange={setMarket}
+              options={[{ value: ALL, label: `All markets (${test.markets.length})` }, ...test.markets.map((m) => ({ value: m, label: m }))]}
+            />
+          )}
         </div>
         <div className="w-40 shrink-0">
           <FieldLabel id="baseline-label">Compare with</FieldLabel>
@@ -197,6 +212,8 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         comparison={comparison}
         marketLabel={marketLabel}
       />
+
+      <Visuals comparison={comparison} allVariants={test.variants} baseline={safeBaseline} />
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-4">
@@ -243,6 +260,7 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         markets={test.markets}
         segments={test.segments}
         variants={variants}
+        allVariants={test.variants}
         baseline={safeBaseline}
         defs={defs}
         metricKey={breakdownMetric}

@@ -17,8 +17,10 @@ npm run build && npm start
 - **Side-by-side variants** for all required metrics: sessions, add to cart, checkout started, conversion rate, AOV, revenue per visitor, upsell take rate, subscription rate (plus purchases/revenue as supporting inputs).
 - **Filters:** test, market (All / per market), baseline variant, variant visibility, metric group, metric search. Filters are kept in the URL so a view can be shared.
 - **Lift vs baseline** (relative % and absolute difference), best variant highlighted, lower-is-better metrics handled (e.g. refund rate).
-- **Verdict first:** a plain-language result plus a 95% confidence-interval plot of conversion lift for each variant. **Conversion significance:** two-sided two-proportion z-test. **Traffic-split (SRM) check:** chi-square test.
+- **Visual summary:** headline number cards per variant (conversion rate, revenue per visitor, AOV, revenue), a purchase funnel as a share of sessions, a "what changed" chart of each rate and average vs the baseline (with the 95% interval for conversion rate), rates side by side, and small bars in the by-market table. Charts are plain HTML/CSS (no chart library), use the same numbers as the table, show a tooltip on hover or keyboard focus, and stay inside their panels for large data: long lists scroll, names truncate, 9+ variants turn grey with text labels, and the market filter becomes a dropdown past 5 markets.
+- **Verdict first:** a plain-language result for conversion rate. **Conversion significance:** two-sided two-proportion z-test. **Traffic-split (SRM) check:** chi-square test.
 - **Market breakdown** for any metric, with the blended total.
+- **Built-in ratios from inputs:** if a file has sessions, purchases and revenue but not the ratios, conversion rate, AOV and revenue per visitor are calculated from them.
 - **Data checks:** every row is validated, and the reported ratios are re-derived from their components and compared.
 
 ## Accuracy: how metrics are combined across markets

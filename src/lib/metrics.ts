@@ -147,14 +147,26 @@ export function buildMetricDefinitions(rows: DataRow[]): MetricDefinition[] {
 
   const defs: MetricDefinition[] = [];
   const registryKeys = Object.keys(METRIC_REGISTRY);
+  // A built-in ratio (conversion rate, AOV, revenue per visitor) is shown even
+  // when the file only has its inputs: it is always recalculated from them anyway.
+  const derivable = (k: string) => {
+    const agg = METRIC_REGISTRY[k].aggregation;
+    return agg.kind === "ratio" && firstRow.has(agg.numerator) && firstRow.has(agg.denominator);
+  };
   const ordered = [
-    ...registryKeys.filter((k) => firstRow.has(k)),
+    ...registryKeys.filter((k) => firstRow.has(k) || derivable(k)),
     ...[...firstRow.keys()].filter((k) => !(k in METRIC_REGISTRY)),
   ];
 
   for (const key of ordered) {
-    const row = firstRow.get(key)!;
     const known = METRIC_REGISTRY[key];
+    const row = firstRow.get(key);
+    if (!row) {
+      // Derived from its inputs (see `derivable`); the format follows from the ratio.
+      const num = known.aggregation.kind === "ratio" ? firstRow.get(known.aggregation.numerator)! : undefined;
+      defs.push({ key, ...known, format: known.format ?? (num?.valueFormat === "currency_usd" ? "currency_usd" : "rate"), discovered: false });
+      continue;
+    }
     const override = parseAggregation(row.aggregation);
     if (known) {
       defs.push({
