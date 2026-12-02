@@ -35,7 +35,8 @@ export function DecisionSummary({ decision }: { decision: Decision }) {
         <MarketsCard decision={decision} />
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      {/* Both panels stretch to the taller one's height. */}
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel labelledBy="side-effects-title">
           <PanelHeader
             id="side-effects-title"
