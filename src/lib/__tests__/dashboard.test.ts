@@ -9,7 +9,7 @@ import {
   listTests,
   periodDays,
   qualityChecks,
-  selectSegments,
+  segmentsFor,
   relativeLift,
   sampleRatioMismatch,
   twoProportionZTest,
@@ -25,7 +25,7 @@ const labelOf = (k: string) => defs.find((d) => d.key === k)?.label ?? humanize(
 const tests = listTests(parsed.rows);
 const testOf = (id: string) => tests.find((t) => t.id === id)!;
 /** Segment ids for markets over all dates (the default "All dates" view). */
-const segs = (test: string, markets: string[]) => selectSegments(testOf(test), markets, "0000-01-01", "9999-12-31");
+const segs = (test: string, markets: string[]) => segmentsFor(testOf(test), markets);
 const calc = (test: string, variant: string, markets: string[], metric: string) =>
   computeMetric(index, test, variant, segs(test, markets), defOf(metric), labelOf).value;
 
@@ -201,7 +201,7 @@ X,T001-EXAMPLE,T,V2-FAQ,US,2026-10-01,2026-10-21,bounce_rate,0.50,rate,new
     expect(def.label).toBe("Return rate (orders)");
     expect(def.higherIsBetter).toBe(false);
     const t9 = listTests(p.rows)[0];
-    const v = computeMetric(buildIndex(p.rows), "T9", "Control", selectSegments(t9, ["US", "GB"], t9.periodStart, t9.periodEnd), def, humanize).value;
+    const v = computeMetric(buildIndex(p.rows), "T9", "Control", segmentsFor(t9, ["US", "GB"]), def, humanize).value;
     expect(v).toBeCloseTo(5 / 40, 12);
   });
 });
@@ -289,54 +289,7 @@ describe("conversion lift confidence interval", () => {
   });
 });
 
-describe("date filter: presets count back from the latest date in the data", () => {
-  it("builds inclusive preset ranges", async () => {
-    const { presetRange } = await import("../date-range");
-    const b = { from: "2026-01-05", to: "2026-10-21" };
-    expect(presetRange("today", b)).toEqual({ from: "2026-10-21", to: "2026-10-21" });
-    expect(presetRange("yesterday", b)).toEqual({ from: "2026-10-20", to: "2026-10-20" });
-    expect(presetRange("7d", b)).toEqual({ from: "2026-10-15", to: "2026-10-21" });
-    expect(presetRange("14d", b)).toEqual({ from: "2026-10-08", to: "2026-10-21" });
-    expect(presetRange("30d", b)).toEqual({ from: "2026-09-22", to: "2026-10-21" });
-    // Across a month and a year boundary
-    expect(presetRange("30d", { from: "2026-01-01", to: "2027-01-10" })).toEqual({ from: "2026-12-12", to: "2027-01-10" });
-  });
-
-  it("sample data: Last 30 days covers both tests; shorter presets select nothing for T001", async () => {
-    const { presetRange } = await import("../date-range");
-    for (const t of tests) {
-      const r = presetRange("30d", { from: t.periodStart, to: t.periodEnd });
-      expect(selectSegments(t, t.markets, r.from, r.to)).toHaveLength(t.segments.length);
-    }
-    const t1 = testOf("T001-EXAMPLE");
-    expect(t1.segments).toHaveLength(3); // US, GB, CA × Oct 1–21
-    const week = presetRange("7d", { from: t1.periodStart, to: t1.periodEnd });
-    expect(selectSegments(t1, t1.markets, week.from, week.to)).toEqual([]);
-    const t2 = testOf("T002-EXAMPLE"); // Oct 8–21 is exactly 14 days
-    const fortnight = presetRange("14d", { from: t2.periodStart, to: t2.periodEnd });
-    expect(selectSegments(t2, t2.markets, fortnight.from, fortnight.to)).toHaveLength(2);
-  });
-
-  it("calendar grid starts on Sunday and only pads the first and last week", async () => {
-    const { monthGrid, addMonths, monthLabel, formatRangeShort } = await import("../date-range");
-    const dec = monthGrid("2026-12-15");
-    expect(dec[0][0]).toBe("2026-11-29"); // Dec 1 2026 is a Tuesday
-    expect(dec).toHaveLength(5);
-    expect(dec.at(-1)!.at(-1)).toBe("2027-01-02");
-    const jan = monthGrid("2027-01-01");
-    expect(jan[0][0]).toBe("2026-12-27");
-    expect(jan).toHaveLength(6);
-    expect(addMonths("2026-12-31", 1)).toBe("2027-01-01");
-    expect(addMonths("2026-03-31", -1)).toBe("2026-02-01");
-    expect(monthLabel("2026-12-01")).toBe("December 2026");
-    expect(formatRangeShort({ from: "2026-10-15", to: "2026-10-21" })).toBe("Oct 15 – 21, 2026");
-    expect(formatRangeShort({ from: "2026-09-22", to: "2026-10-21" })).toBe("Sep 22 – Oct 21, 2026");
-    expect(formatRangeShort({ from: "2026-12-20", to: "2027-01-02" })).toBe("Dec 20, 2026 – Jan 2, 2027");
-    expect(formatRangeShort({ from: "2026-10-21", to: "2026-10-21" })).toBe("Oct 21, 2026");
-  });
-});
-
-describe("multi-period data (rows added over time)", () => {
+describe("multi-period data (several periods in one file are combined)", () => {
   const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
   const row = (v: string, m: string, s: string, e: string, metric: string, value: number, f = "integer") =>
     `W1,Weekly test,${v},${m},${s},${e},${metric},${value},${f}`;
@@ -372,19 +325,14 @@ describe("multi-period data (rows added over time)", () => {
     const idx = buildIndex(p.rows);
     const t = listTests(p.rows)[0];
     const def = defOf; // registry definitions (conversion rate, AOV) apply even when only the inputs are in the file
-    const all = selectSegments(t, ["US"], t.periodStart, t.periodEnd);
+    const all = segmentsFor(t, ["US"]);
+    expect(all).toHaveLength(2);
     const val = (v: string, k: string, s: string[]) => computeMetric(idx, "W1", v, s, def(k), humanize).value;
     expect(val("Control", "sessions", all)).toBe(4000);
     expect(val("Control", "conversion_rate", all)).toBeCloseTo(130 / 4000, 12); // not the mean of 4% and 3%
     expect(val("Control", "aov", all)).toBeCloseTo(6500 / 130, 12);
     expect(val("Control", "upsell_take_rate", all)).toBeCloseTo((0.2 * 40 + 0.3 * 90) / 130, 12);
-    // Past 7 days (ending Nov 14) = week 2 only
-    const wk2 = selectSegments(t, ["US"], "2026-11-08", "2026-11-14");
-    expect(wk2).toHaveLength(1);
-    expect(val("Control", "conversion_rate", wk2)).toBeCloseTo(0.03, 12);
-    expect(val("B", "conversion_rate", wk2)).toBeCloseTo(0.05, 12);
-    // A range cutting through week 1 excludes it rather than guessing a share of it
-    expect(selectSegments(t, ["US"], "2026-11-04", "2026-11-14")).toEqual(wk2);
+    expect(val("B", "conversion_rate", all)).toBeCloseTo(200 / 4000, 12);
   });
 
   it("still rejects a true duplicate (same period) and reversed dates", () => {

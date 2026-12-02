@@ -102,13 +102,9 @@ export function periodDays(start: string, end: string): number {
 }
 
 /** Segment ids for the chosen markets whose whole period lies inside [from, to]. */
-export function selectSegments(test: TestSummary, markets: string[], from: string, to: string): string[] {
-  return test.segments.filter((s) => markets.includes(s.market) && s.start >= from && s.end <= to).map((s) => s.id);
-}
-
-/** Segments that overlap [from, to] but are not wholly inside it (so they are left out). */
-export function partlyOutside(test: TestSummary, markets: string[], from: string, to: string): Segment[] {
-  return test.segments.filter((s) => markets.includes(s.market) && s.start <= to && s.end >= from && !(s.start >= from && s.end <= to));
+/** Every segment (market × period) of a test in the chosen markets. All periods are combined. */
+export function segmentsFor(test: TestSummary, markets: string[]): string[] {
+  return test.segments.filter((s) => markets.includes(s.market)).map((s) => s.id);
 }
 
 type SegmentValues = Map<string, Map<string, number>>; // segment id → metric → value

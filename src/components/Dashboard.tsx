@@ -1,18 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { partlyOutside, selectSegments, type Segment, type TestSummary } from "@/lib/analysis";
-import { DEFAULT_PRESET, isIsoDate, isRangePreset, presetRange, RANGE_PRESETS, type DateRange, type FixedPreset, type RangePreset } from "@/lib/date-range";
+import { segmentsFor } from "@/lib/analysis";
 import { GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import type { MetricGroup } from "@/lib/types";
-import { formatDate } from "@/lib/format";
 import { buildComparison } from "@/lib/view-model";
 import { ComparisonTable } from "./ComparisonTable";
 import { useData } from "./DataProvider";
-import { DateRangePicker } from "./DateRangePicker";
 import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
+import { UploadDialog } from "./UploadDialog";
 import { VerdictHero } from "./VerdictHero";
 import { FieldLabel, inputClass, Segmented } from "./ui";
 
@@ -21,16 +18,55 @@ export interface InitialFilters {
   market?: string;
   baseline?: string;
   metrics?: string;
-  range?: string;
-  from?: string;
-  to?: string;
 }
 
 type MetricSet = "all" | "required" | MetricGroup;
 const ALL = "ALL";
 
+/**
+ * Starts empty with the data popup open; once data is loaded (sample or
+ * upload) the results show, and the popup is one click away in the filters.
+ */
 export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }) {
-  // Shared with the Upload CSV page, so uploaded data shows here too.
+  const { ready, tests } = useData();
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const empty = tests.length === 0;
+
+  // Open the popup when there is nothing to show (first visit, or after clearing).
+  useEffect(() => {
+    if (ready && empty) setUploadOpen(true);
+  }, [ready, empty]);
+
+  const dialog = <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />;
+
+  if (!ready) {
+    return <p className="py-16 text-center text-sm text-muted" aria-live="polite">Loading your data…</p>;
+  }
+
+  if (empty) {
+    return (
+      <>
+        <section aria-labelledby="no-data" className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
+          <h2 id="no-data" className="text-lg font-semibold text-ink">No test data yet</h2>
+          <p className="mx-auto mt-1 max-w-prose text-sm text-muted">Upload a CSV of your A/B test results, or try the sample data, to compare variants side by side.</p>
+          <button type="button" onClick={() => setUploadOpen(true)} className="mt-5 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
+            Upload CSV
+          </button>
+        </section>
+        {dialog}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Results initialFilters={initialFilters} onOpenUpload={() => setUploadOpen(true)} />
+      {dialog}
+    </>
+  );
+}
+
+function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilters; onOpenUpload: () => void }) {
   const { tests, defs, index, labelOf } = useData();
 
   // ---- Filter state (seeded from the URL, validated against the data) ----
@@ -48,14 +84,6 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
     const m = initialFilters.metrics;
     return m === "required" || (GROUP_ORDER as string[]).includes(m ?? "") ? (m as MetricSet) : "all";
   });
-  // A custom range from the URL is used only if both dates are valid and in order.
-  const urlCustom =
-    initialFilters.range === "custom" && isIsoDate(initialFilters.from) && isIsoDate(initialFilters.to) && initialFilters.from <= initialFilters.to;
-  const [rangePreset, setRangePreset] = useState<RangePreset>(() =>
-    urlCustom || (isRangePreset(initialFilters.range) && initialFilters.range !== "custom") ? (initialFilters.range as RangePreset) : defaultPresetFor(test),
-  );
-  const [customFrom, setCustomFrom] = useState(() => (urlCustom ? initialFilters.from! : test?.periodStart ?? ""));
-  const [customTo, setCustomTo] = useState(() => (urlCustom ? initialFilters.to! : test?.periodEnd ?? ""));
   const [search, setSearch] = useState("");
   const [breakdownMetric, setBreakdownMetric] = useState("conversion_rate");
 
@@ -66,16 +94,8 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
   const selectedMarkets = safeMarket === ALL ? test?.markets ?? [] : [safeMarket];
   const marketLabel = safeMarket === ALL ? `All markets: ${(test?.markets ?? []).join(", ")}` : `${safeMarket} only`;
 
-  // ---- Date range: presets end on the latest date in this test's data ----
-  const bounds: DateRange = { from: test?.periodStart ?? "", to: test?.periodEnd ?? "" };
-  const range: DateRange = rangePreset === "custom" ? { from: customFrom || bounds.from, to: customTo || bounds.to } : presetRange(rangePreset, bounds);
-  const segments = test ? selectSegments(test, selectedMarkets, range.from, range.to) : [];
-  /** Every market's segments in the date range, for the by-market breakdown. */
-  const rangeSegments = test ? test.segments.filter((s) => s.start >= range.from && s.end <= range.to) : [];
-  const leftOut = test ? partlyOutside(test, selectedMarkets, range.from, range.to) : [];
-  const presetRanges = Object.fromEntries(RANGE_PRESETS.map((p) => [p.value, presetRange(p.value, bounds)])) as Record<FixedPreset, DateRange>;
-  /** Presets with no complete reporting period inside them are greyed out. */
-  const unavailable = new Set<RangePreset>(RANGE_PRESETS.filter((p) => test && !presetAvailable(test, p.value)).map((p) => p.value));
+  // All of the test's reporting periods are combined.
+  const segments = test ? segmentsFor(test, selectedMarkets) : [];
 
   // Reflect filters in the URL so a view can be shared/bookmarked.
   useEffect(() => {
@@ -85,13 +105,8 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
     if (safeMarket !== ALL) params.set("market", safeMarket);
     if (safeBaseline !== test.variants[0]) params.set("baseline", safeBaseline);
     if (metricSet !== "all") params.set("metrics", metricSet);
-    params.set("range", rangePreset);
-    if (rangePreset === "custom") {
-      params.set("from", customFrom);
-      params.set("to", customTo);
-    }
     window.history.replaceState(null, "", `?${params.toString()}`);
-  }, [test, safeMarket, safeBaseline, metricSet, rangePreset, customFrom, customTo]);
+  }, [test, safeMarket, safeBaseline, metricSet]);
 
   const visibleDefs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -116,28 +131,9 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
     setMarket(ALL);
     setBaseline(next?.variants[0] ?? "");
     setHidden([]);
-    setCustomFrom(next?.periodStart ?? "");
-    setCustomTo(next?.periodEnd ?? "");
-    setRangePreset(defaultPresetFor(next));
   }
 
-  function showFullRange() {
-    setCustomFrom(bounds.from);
-    setCustomTo(bounds.to);
-    setRangePreset("custom");
-  }
-
-  if (!test || !comparison) {
-    return (
-      <div className="rounded-xl border border-line bg-surface p-8">
-        <h2 className="text-lg font-semibold text-ink">No test results to show</h2>
-        <p className="mt-1 max-w-prose text-sm text-muted">The data file couldn&apos;t be read or has no valid rows. Upload a CSV to see results.</p>
-        <Link href="/data" className="mt-4 inline-block rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
-          Upload CSV
-        </Link>
-      </div>
-    );
-  }
+  if (!test || !comparison) return null; // the parent shows the empty state
 
   return (
     <div className="@container space-y-10">
@@ -178,47 +174,28 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
             />
           </div>
         )}
-        <div className="shrink-0">
-          <FieldLabel id="dates-label">Dates</FieldLabel>
-          <DateRangePicker
-            labelId="dates-label"
-            preset={rangePreset}
-            presetRanges={presetRanges}
-            unavailable={unavailable}
-            bounds={bounds}
-            applied={range}
-            onPreset={setRangePreset}
-            onCustom={(r) => {
-              setCustomFrom(r.from);
-              setCustomTo(r.to);
-              setRangePreset("custom");
-            }}
-          />
+        <div className="shrink-0 @[60rem]:ml-auto">
+          {/* Spacer label keeps the button aligned with the other controls. */}
+          <span aria-hidden="true" className="mb-1.5 block text-xs">&nbsp;</span>
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 13V3.5M6.25 7.25L10 3.5l3.75 3.75" />
+              <path d="M3.5 12.5v2.75c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25V12.5" />
+            </svg>
+            Upload CSV
+          </button>
         </div>
       </section>
 
-      {segments.length === 0 ? (
-        <section aria-labelledby="no-data" className="rounded-xl border border-line bg-surface p-6">
-          <h2 id="no-data" className="text-lg font-semibold text-ink">
-            No complete reporting period between {formatDate(range.from)} and {formatDate(range.to)}
-          </h2>
-          <p className="mt-2 max-w-prose text-sm text-muted">
-            Results are only combined from whole reporting periods, so numbers are never estimated for part of a period. This test reports{" "}
-            {describePeriods(test.segments)}. Choose a wider range, or show every date this test has.
-          </p>
-          <button type="button" onClick={showFullRange} className="mt-4 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
-            Show the full date range
-          </button>
-        </section>
-      ) : (
-      <>
       <VerdictHero
         test={test}
         baseline={safeBaseline}
         comparison={comparison}
         marketLabel={marketLabel}
-        coverage={coverageOf(test.segments.filter((s) => segments.includes(s.id)))}
-        leftOut={new Set(leftOut.map((s) => `${s.start}|${s.end}`)).size}
       />
 
       <div className="space-y-4">
@@ -264,7 +241,7 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
         index={index}
         testId={test.id}
         markets={test.markets}
-        segments={rangeSegments}
+        segments={test.segments}
         variants={variants}
         baseline={safeBaseline}
         defs={defs}
@@ -272,35 +249,6 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
         onMetricChange={setBreakdownMetric}
         labelOf={labelOf}
       />
-      </>
-      )}
     </div>
   );
-}
-
-/** Earliest start and latest end of the segments actually used. */
-function coverageOf(segs: Segment[]): DateRange {
-  return {
-    from: segs.reduce((m, s) => (s.start < m ? s.start : m), segs[0]?.start ?? ""),
-    to: segs.reduce((m, s) => (s.end > m ? s.end : m), segs[0]?.end ?? ""),
-  };
-}
-
-/** "one period, Oct 1 to Oct 21, 2026" or "3 periods between Nov 1 and Nov 21, 2026". */
-function describePeriods(segs: Segment[]): string {
-  const periods = new Set(segs.map((s) => `${s.start}|${s.end}`));
-  const c = coverageOf(segs);
-  return periods.size === 1
-    ? `its data as one period, ${formatDate(c.from)} to ${formatDate(c.to)}`
-    : `${periods.size} periods between ${formatDate(c.from)} and ${formatDate(c.to)}`;
-}
-
-function presetAvailable(test: TestSummary, preset: FixedPreset): boolean {
-  const r = presetRange(preset, { from: test.periodStart, to: test.periodEnd });
-  return selectSegments(test, test.markets, r.from, r.to).length > 0;
-}
-
-/** "Last 30 days" if it holds a complete period; otherwise every date the test has. */
-function defaultPresetFor(test: TestSummary | undefined): RangePreset {
-  return !test || presetAvailable(test, DEFAULT_PRESET) ? DEFAULT_PRESET : "custom";
 }

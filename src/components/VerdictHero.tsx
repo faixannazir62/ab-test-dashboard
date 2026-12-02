@@ -8,10 +8,6 @@ interface Props {
   baseline: string;
   comparison: Comparison;
   marketLabel: string;
-  /** First and last date of the reporting periods included in the results. */
-  coverage: { from: string; to: string };
-  /** Periods that overlap the chosen range but were left out because they extend past it. */
-  leftOut: number;
 }
 
 const pct = (x: number) => `${(Math.abs(x) * 100).toFixed(2)}%`;
@@ -57,7 +53,7 @@ function niceMax(v: number): number {
   return steps.find((s) => s >= v) ?? Math.ceil(v);
 }
 
-export function VerdictHero({ test, baseline, comparison, marketLabel, coverage, leftOut }: Props) {
+export function VerdictHero({ test, baseline, comparison, marketLabel }: Props) {
   const cr = comparison.rows.find((r) => r.def.key === "conversion_rate");
   const purchases = comparison.rows.find((r) => r.def.key === "purchases");
   const challengers = (cr?.cells ?? []).filter((c) => !c.isBaseline);
@@ -82,15 +78,8 @@ export function VerdictHero({ test, baseline, comparison, marketLabel, coverage,
 
       <ul className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
         <li>
-          {formatDate(coverage.from)} to {formatDate(coverage.to)} ({periodDays(coverage.from, coverage.to)} days)
+          {formatDate(test.periodStart)} to {formatDate(test.periodEnd)} ({periodDays(test.periodStart, test.periodEnd)} days)
         </li>
-        {leftOut > 0 && (
-          <li>
-            <Badge tone="warn" title="Only whole reporting periods are counted, so no figures are estimated for part of a period.">
-              {leftOut === 1 ? "1 period runs past the range and is left out" : `${leftOut} periods run past the range and are left out`}
-            </Badge>
-          </li>
-        )}
         <li>{marketLabel}</li>
         {srm && (
           <li>
