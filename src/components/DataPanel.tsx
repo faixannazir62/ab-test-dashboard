@@ -1,11 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { MAX_FILE_BYTES } from "@/lib/csv";
 import type { ParseIssue } from "@/lib/types";
+import type { UploadMode } from "./DataProvider";
 import { Badge, cx, Panel, PanelHeader, Segmented } from "./ui";
-
-export type UploadMode = "replace" | "append";
 
 interface Props {
   sourceLabel: string;
@@ -68,8 +68,12 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
       />
       <div className="grid gap-8 border-t border-line p-5 lg:grid-cols-2">
         <div>
-          <h3 className="text-base font-semibold text-ink">Add a metric</h3>
+          <h3 className="text-base font-semibold text-ink">Add data or a metric</h3>
           <ul className="mt-2 max-w-prose list-disc space-y-2 pl-5 text-sm text-muted">
+            <li>
+              Add new dates as new rows with their own <code className={code}>period_start</code> and <code className={code}>period_end</code>{" "}
+              (for example one row per week). Periods for the same metric must not overlap. The date filter then combines only the periods you choose.
+            </li>
             <li>
               Add rows to the CSV with a new <code className={code}>metric</code> name and a <code className={code}>value_format</code> of{" "}
               <code className={code}>integer</code>, <code className={code}>currency_usd</code> or <code className={code}>rate</code>. It appears here
@@ -83,6 +87,9 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
           </ul>
           <a href="/templates/new-metric-template.csv" download className="mt-3 inline-block text-sm font-medium text-ink underline underline-offset-4 hover:text-good">
             Download the metric template
+          </a>
+          <a href="/templates/weekly-example.csv" download className="ml-5 mt-3 inline-block text-sm font-medium text-ink underline underline-offset-4 hover:text-good">
+            Download weekly example data
           </a>
         </div>
 
@@ -104,7 +111,19 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
               Upload CSV
             </label>
           </div>
-          {message && <p role="status" className={cx("mt-2 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>{message.text}</p>}
+          {message && (
+            <p role="status" className={cx("mt-2 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>
+              {message.text}
+              {message.tone === "good" && (
+                <>
+                  {" "}
+                  <Link href="/" className="font-medium text-ink underline underline-offset-4">
+                    View the dashboard
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </div>
       </div>
 

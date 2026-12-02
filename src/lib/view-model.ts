@@ -39,7 +39,7 @@ export interface Comparison {
 export function buildComparison(
   index: DataIndex,
   testId: string,
-  markets: string[],
+  segments: string[],
   variants: string[],
   baseline: string,
   defs: MetricDefinition[],
@@ -48,13 +48,13 @@ export function buildComparison(
   const sessionsDef = defs.find((d) => d.key === "sessions");
   const purchasesDef = defs.find((d) => d.key === "purchases");
   const get = (variant: string, def: MetricDefinition | undefined) =>
-    def ? computeMetric(index, testId, variant, markets, def, labelOf).value : null;
+    def ? computeMetric(index, testId, variant, segments, def, labelOf).value : null;
 
   const sessionsByVariant: Record<string, number | null> = {};
   for (const v of variants) sessionsByVariant[v] = get(v, sessionsDef);
 
   const rows: ComparisonRow[] = defs.map((def) => {
-    const values = variants.map((v) => ({ variant: v, ...computeMetric(index, testId, v, markets, def, labelOf) }));
+    const values = variants.map((v) => ({ variant: v, ...computeMetric(index, testId, v, segments, def, labelOf) }));
     const base = values.find((c) => c.variant === baseline)?.value ?? null;
     const isVolume = def.aggregation.kind === "sum";
 

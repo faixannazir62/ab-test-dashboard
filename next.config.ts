@@ -30,7 +30,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // Make sure the CSV is deployed alongside the server code (read at runtime).
-  outputFileTracingIncludes: { "/": ["./data/**/*"] },
+  outputFileTracingIncludes: { "/": ["./data/**/*"], "/data": ["./data/**/*"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

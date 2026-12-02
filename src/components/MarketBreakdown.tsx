@@ -1,13 +1,16 @@
 import { useMemo } from "react";
-import { computeMetric, relativeLift, type DataIndex } from "@/lib/analysis";
+import { computeMetric, relativeLift, type DataIndex, type Segment } from "@/lib/analysis";
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
-import { cx, FieldLabel, inputClass, LiftBadge, Panel, PanelHeader } from "./ui";
+import { Select } from "./Select";
+import { cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
   index: DataIndex;
   testId: string;
   markets: string[];
+  /** Segments inside the selected date range, for every market. */
+  segments: Segment[];
   variants: string[];
   baseline: string;
   defs: MetricDefinition[];
@@ -17,18 +20,19 @@ interface Props {
 }
 
 /** One metric, broken down by market, so blended totals can be sanity-checked. */
-export function MarketBreakdown({ index, testId, markets, variants, baseline, defs, metricKey, onMetricChange, labelOf }: Props) {
+export function MarketBreakdown({ index, testId, markets, segments, variants, baseline, defs, metricKey, onMetricChange, labelOf }: Props) {
   const def = defs.find((d) => d.key === metricKey) ?? defs[0];
 
   const table = useMemo(() => {
     if (!def) return [];
-    const segments = [...markets.map((m) => ({ label: m, markets: [m], total: false })), { label: "All markets", markets, total: true }];
-    return segments.map((s) => {
-      const values = variants.map((v) => computeMetric(index, testId, v, s.markets, def, labelOf));
+    const ids = (ms: string[]) => segments.filter((s) => ms.includes(s.market)).map((s) => s.id);
+    const rows = [...markets.map((m) => ({ label: m, segs: ids([m]), total: false })), { label: "All markets", segs: ids(markets), total: true }];
+    return rows.map((s) => {
+      const values = variants.map((v) => computeMetric(index, testId, v, s.segs, def, labelOf));
       const base = values[variants.indexOf(baseline)]?.value ?? null;
       return { ...s, cells: values.map((c, i) => ({ ...c, lift: variants[i] === baseline ? undefined : relativeLift(c.value, base) })) };
     });
-  }, [def, index, testId, markets, variants, baseline, labelOf]);
+  }, [def, index, testId, markets, segments, variants, baseline, labelOf]);
 
   if (!def) return null;
 
@@ -37,15 +41,11 @@ export function MarketBreakdown({ index, testId, markets, variants, baseline, de
       <PanelHeader
         id="by-market"
         title="By market"
-        subtitle="One metric in each market. The last row is the combined figure used when all markets are selected."
+        subtitle="One metric in each market for the selected dates. The last row is the combined figure used when all markets are selected."
         actions={
           <div className="w-full sm:w-64">
-            <FieldLabel htmlFor="breakdown-metric">Metric</FieldLabel>
-            <select id="breakdown-metric" className={inputClass} value={def.key} onChange={(e) => onMetricChange(e.target.value)}>
-              {defs.map((d) => (
-                <option key={d.key} value={d.key}>{d.label}</option>
-              ))}
-            </select>
+            <FieldLabel id="breakdown-metric-label">Metric</FieldLabel>
+            <Select labelId="breakdown-metric-label" value={def.key} onChange={onMetricChange} options={defs.map((d) => ({ value: d.key, label: d.label }))} />
           </div>
         }
       />

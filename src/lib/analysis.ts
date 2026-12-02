@@ -1,17 +1,41 @@
 import type { CellValue, DataRow, MetricDefinition, ParseIssue } from "./types";
 
+/**
+ * A segment is one market over one reporting period. Data can hold many
+ * periods per test (e.g. weekly rows); the date and market filters pick a set
+ * of segments, and every metric is combined across them with its own rule.
+ */
+export interface Segment {
+  id: string;
+  market: string;
+  start: string; // ISO date, inclusive
+  end: string; // ISO date, inclusive
+}
+
 export interface TestSummary {
   id: string;
   name: string;
+  /** Earliest start and latest end across all of the test's rows. */
   periodStart: string;
   periodEnd: string;
   /** Baseline ("Control") first, then variants in file order. */
   variants: string[];
   markets: string[];
+  /** Every market × period in the data, sorted by date then market. */
+  segments: Segment[];
   datasetLabel: string;
 }
 
-/** Index: test → variant → market → metric → value */
+export function segmentId(market: string, start: string, end: string): string {
+  return `${market}|${start}|${end}`;
+}
+
+export function parseSegmentId(id: string): Segment {
+  const [market, start, end] = id.split("|");
+  return { id, market, start, end };
+}
+
+/** Index: test → variant → segment id → metric → value */
 export type DataIndex = Map<string, Map<string, Map<string, Map<string, number>>>>;
 
 export function buildIndex(rows: DataRow[]): DataIndex {
@@ -21,8 +45,9 @@ export function buildIndex(rows: DataRow[]): DataIndex {
     if (!t) idx.set(r.testId, (t = new Map()));
     let v = t.get(r.variant);
     if (!v) t.set(r.variant, (v = new Map()));
-    let m = v.get(r.market);
-    if (!m) v.set(r.market, (m = new Map()));
+    const sid = segmentId(r.market, r.periodStart, r.periodEnd);
+    let m = v.get(sid);
+    if (!m) v.set(sid, (m = new Map()));
     m.set(r.metric, r.value);
   }
   return idx;
@@ -33,7 +58,7 @@ export function isControl(variant: string): boolean {
 }
 
 export function listTests(rows: DataRow[]): TestSummary[] {
-  const tests = new Map<string, TestSummary>();
+  const tests = new Map<string, TestSummary & { segIds: Set<string> }>();
   for (const r of rows) {
     let t = tests.get(r.testId);
     if (!t) {
@@ -44,60 +69,101 @@ export function listTests(rows: DataRow[]): TestSummary[] {
         periodEnd: r.periodEnd,
         variants: [],
         markets: [],
+        segments: [],
+        segIds: new Set(),
         datasetLabel: r.datasetLabel,
       };
       tests.set(r.testId, t);
     }
+    if (r.periodStart < t.periodStart) t.periodStart = r.periodStart;
+    if (r.periodEnd > t.periodEnd) t.periodEnd = r.periodEnd;
     if (!t.variants.includes(r.variant)) t.variants.push(r.variant);
     if (!t.markets.includes(r.market)) t.markets.push(r.market);
+    const sid = segmentId(r.market, r.periodStart, r.periodEnd);
+    if (!t.segIds.has(sid)) {
+      t.segIds.add(sid);
+      t.segments.push({ id: sid, market: r.market, start: r.periodStart, end: r.periodEnd });
+    }
   }
-  for (const t of tests.values()) {
+  return [...tests.values()].map(({ segIds: _unused, ...t }) => {
+    void _unused;
     const ctrl = t.variants.findIndex(isControl);
     if (ctrl > 0) t.variants.unshift(...t.variants.splice(ctrl, 1));
-  }
-  return [...tests.values()];
+    const marketOrder = (m: string) => t.markets.indexOf(m);
+    t.segments.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || marketOrder(a.market) - marketOrder(b.market));
+    return t;
+  });
 }
 
-/** Inclusive number of days in a test period. */
+/** Inclusive number of days in a period. */
 export function periodDays(start: string, end: string): number {
   const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`);
   return Math.round(ms / 86_400_000) + 1;
 }
 
-type MarketValues = Map<string, Map<string, number>>; // market → metric → value
+/** Segment ids for the chosen markets whose whole period lies inside [from, to]. */
+export function selectSegments(test: TestSummary, markets: string[], from: string, to: string): string[] {
+  return test.segments.filter((s) => markets.includes(s.market) && s.start >= from && s.end <= to).map((s) => s.id);
+}
 
-function sumOf(markets: string[], data: MarketValues, metric: string): { total: number; missing: string[] } {
+/** Segments that overlap [from, to] but are not wholly inside it (so they are left out). */
+export function partlyOutside(test: TestSummary, markets: string[], from: string, to: string): Segment[] {
+  return test.segments.filter((s) => markets.includes(s.market) && s.start <= to && s.end >= from && !(s.start >= from && s.end <= to));
+}
+
+type SegmentValues = Map<string, Map<string, number>>; // segment id → metric → value
+
+/** "3 markets" or "2 markets over 4 periods" — used in calculation notes. */
+function describeSegments(ids: string[]): string {
+  const segs = ids.map(parseSegmentId);
+  const markets = new Set(segs.map((s) => s.market)).size;
+  const periods = new Set(segs.map((s) => `${s.start}|${s.end}`)).size;
+  const m = `${markets} market${markets === 1 ? "" : "s"}`;
+  return periods > 1 ? `${m} over ${periods} periods` : m;
+}
+
+function labelSegments(ids: string[], all: string[]): string {
+  const multiPeriod = new Set(all.map((id) => id.split("|").slice(1).join("|"))).size > 1;
+  return ids
+    .map(parseSegmentId)
+    .map((s) => (multiPeriod ? `${s.market} ${s.start} to ${s.end}` : s.market))
+    .join(", ");
+}
+
+function sumOf(segments: string[], data: SegmentValues, metric: string): { total: number; missing: string[] } {
   let total = 0;
   const missing: string[] = [];
-  for (const m of markets) {
-    const v = data.get(m)?.get(metric);
-    if (v === undefined) missing.push(m);
+  for (const s of segments) {
+    const v = data.get(s)?.get(metric);
+    if (v === undefined) missing.push(s);
     else total += v;
   }
   return { total, missing };
 }
 
 /**
- * Compute one metric for one variant across the selected markets, following
- * the metric's aggregation rule. Rates are never summed or naively averaged:
- * ratio metrics are recalculated from their components and per-order /
- * per-session rates are weighted by their base.
+ * Compute one metric for one variant across the selected segments (markets ×
+ * periods), following the metric's aggregation rule. Rates are never summed
+ * or naively averaged: ratio metrics are recalculated from their components
+ * and per-order / per-session rates are weighted by their base.
  */
 export function computeMetric(
   index: DataIndex,
   testId: string,
   variant: string,
-  markets: string[],
+  segments: string[],
   def: MetricDefinition,
   labelOf: (k: string) => string,
 ): CellValue {
-  const data: MarketValues = index.get(testId)?.get(variant) ?? new Map();
-  const reportedIn = markets.filter((m) => data.get(m)?.has(def.key));
+  const data: SegmentValues = index.get(testId)?.get(variant) ?? new Map();
+  const reportedIn = segments.filter((s) => data.get(s)?.has(def.key));
   const agg = def.aggregation;
 
+  if (!segments.length) return { value: null, method: "No data in the selected dates and markets" };
+
   if (agg.kind === "ratio") {
-    const num = sumOf(markets, data, agg.numerator);
-    const den = sumOf(markets, data, agg.denominator);
+    const num = sumOf(segments, data, agg.numerator);
+    const den = sumOf(segments, data, agg.denominator);
     if (!num.missing.length && !den.missing.length && den.total > 0) {
       return {
         value: num.total / den.total,
@@ -105,59 +171,58 @@ export function computeMetric(
       };
     }
     // Components unavailable: fall back to the reported values, blended by sessions.
-    return weightedMean(markets, data, def.key, "sessions", labelOf, "components missing; ");
+    return weightedMean(segments, data, def.key, "sessions", labelOf, "Components missing; ");
   }
 
   if (!reportedIn.length) return { value: null, method: "Not reported for this selection" };
 
   if (agg.kind === "sum") {
-    const { total, missing } = sumOf(markets, data, def.key);
-    const note = markets.length > 1 ? `Sum of ${reportedIn.length} market(s)` : "Reported value";
+    const { total, missing } = sumOf(segments, data, def.key);
+    const note = segments.length > 1 ? `Sum across ${describeSegments(reportedIn)}` : "Reported value";
     return {
       value: total,
-      method: missing.length ? `${note}; not reported for ${missing.join(", ")}` : note,
+      method: missing.length ? `${note}; not reported for ${labelSegments(missing, segments)}` : note,
     };
   }
 
-  return weightedMean(markets, data, def.key, agg.weight, labelOf, "");
+  return weightedMean(segments, data, def.key, agg.weight, labelOf, "");
 }
 
 function weightedMean(
-  markets: string[],
-  data: MarketValues,
+  segments: string[],
+  data: SegmentValues,
   metric: string,
   weight: string,
   labelOf: (k: string) => string,
   prefix: string,
 ): CellValue {
-  const present = markets.filter((m) => data.get(m)?.has(metric));
+  const present = segments.filter((s) => data.get(s)?.has(metric));
   if (!present.length) return { value: null, method: "Not reported for this selection" };
-  if (present.length === 1 && markets.length === 1) {
+  if (present.length === 1 && segments.length === 1) {
     return { value: data.get(present[0])!.get(metric)!, method: `${prefix}Reported value` };
   }
-  const missingNote = present.length < markets.length
-    ? `; not reported for ${markets.filter((m) => !present.includes(m)).join(", ")}`
-    : "";
+  const missing = segments.filter((s) => !present.includes(s));
+  const missingNote = missing.length ? `; not reported for ${labelSegments(missing, segments)}` : "";
 
   let num = 0;
   let den = 0;
-  const withWeight = present.filter((m) => data.get(m)!.has(weight));
+  const withWeight = present.filter((s) => data.get(s)!.has(weight));
   if (withWeight.length === present.length) {
-    for (const m of present) {
-      const w = data.get(m)!.get(weight)!;
-      num += data.get(m)!.get(metric)! * w;
+    for (const s of present) {
+      const w = data.get(s)!.get(weight)!;
+      num += data.get(s)!.get(metric)! * w;
       den += w;
     }
     if (den > 0) {
       return {
         value: num / den,
-        method: `${prefix}Weighted by ${labelOf(weight).toLowerCase()} across ${present.length} market(s)${missingNote}`,
+        method: `${prefix}Weighted by ${labelOf(weight).toLowerCase()} across ${describeSegments(present)}${missingNote}`,
       };
     }
   }
   // No usable weights: simple mean, clearly labelled.
-  for (const m of present) num += data.get(m)!.get(metric)!;
-  return { value: num / present.length, method: `${prefix}Simple average of ${present.length} market(s) (no weights)${missingNote}` };
+  for (const s of present) num += data.get(s)!.get(metric)!;
+  return { value: num / present.length, method: `${prefix}Simple average of ${describeSegments(present)} (no weights)${missingNote}` };
 }
 
 function fmtRaw(n: number): string {
@@ -296,16 +361,17 @@ export interface QualityIssue extends ParseIssue {
  * Cross-check the reported values against each other:
  * - reported ratio metrics vs. recalculation from their components
  * - funnel ordering (sessions ≥ add to cart ≥ checkout ≥ purchases)
- * - metrics reported for some variant/market combinations but not others
+ * - metrics reported for some variant/market/period combinations but not others
  */
 export function qualityChecks(index: DataIndex, defs: MetricDefinition[]): QualityIssue[] {
   const issues: QualityIssue[] = [];
   const allMetrics = defs.map((d) => d.key);
 
   for (const [testId, variants] of index) {
-    for (const [variant, markets] of variants) {
-      for (const [market, metrics] of markets) {
-        const where = `${testId} · ${variant} · ${market}`;
+    for (const [variant, segments] of variants) {
+      for (const [sid, metrics] of segments) {
+        const seg = parseSegmentId(sid);
+        const where = `${testId} / ${variant} / ${seg.market} (${seg.start} to ${seg.end})`;
 
         for (const def of defs) {
           if (def.aggregation.kind !== "ratio") continue;

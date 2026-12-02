@@ -93,7 +93,8 @@ export function parseAbCsv(text: string): ParseResult {
   }
 
   const seen = new Map<string, number>();
-  const testMeta = new Map<string, { name: string; start: string; end: string; line: number }>();
+  const testNames = new Map<string, { name: string; line: number }>();
+  const rowLines: number[] = []; // source line of each accepted row (for overlap warnings)
   let dataRowCount = 0;
 
   for (let i = headerIdx + 1; i < parsed.data.length; i++) {
@@ -125,12 +126,11 @@ export function parseAbCsv(text: string): ParseResult {
     if (!NUMERIC.test(valueRaw)) rowErrors.push(`value "${valueRaw}" is not a plain number`);
     if (!isValidIsoDate(periodStart)) rowErrors.push(`period_start "${periodStart}" is not a valid YYYY-MM-DD date`);
     if (!isValidIsoDate(periodEnd)) rowErrors.push(`period_end "${periodEnd}" is not a valid YYYY-MM-DD date`);
+    if (!rowErrors.length && periodStart > periodEnd) rowErrors.push(`period_start ${periodStart} is after period_end ${periodEnd}`);
     if (rowErrors.length) {
       errors.push({ line, message: rowErrors.join("; ") });
       continue;
     }
-
-    if (periodStart > periodEnd) warnings.push({ line, message: "period_start is after period_end" });
 
     if (!VALUE_FORMATS.has(format)) {
       warnings.push({ line, message: `Unknown value_format "${format}" — shown as a plain number` });
@@ -148,23 +148,21 @@ export function parseAbCsv(text: string): ParseResult {
       warnings.push({ line, message: `"${metric}" is marked integer but has a decimal value ${value}` });
     }
 
-    const key = [testId, variant, market, metric].join("\u0000");
+    // The same metric may appear once per reporting period (e.g. weekly rows).
+    const key = [testId, variant, market, metric, periodStart, periodEnd].join("\u0000");
     if (seen.has(key)) {
       errors.push({
         line,
-        message: `Duplicate of line ${seen.get(key)} (${testId} / ${variant} / ${market} / ${metric}) — ignored`,
+        message: `Duplicate of line ${seen.get(key)} (${testId} / ${variant} / ${market} / ${metric} / ${periodStart} to ${periodEnd}), ignored`,
       });
       continue;
     }
     seen.set(key, line);
 
     const testName = get("test_name") || testId;
-    const meta = testMeta.get(testId);
-    if (!meta) {
-      testMeta.set(testId, { name: testName, start: periodStart, end: periodEnd, line });
-    } else if (meta.name !== testName || meta.start !== periodStart || meta.end !== periodEnd) {
-      warnings.push({ line, message: `Test ${testId} has a different name or period than line ${meta.line}` });
-    }
+    const named = testNames.get(testId);
+    if (!named) testNames.set(testId, { name: testName, line });
+    else if (named.name !== testName) warnings.push({ line, message: `Test ${testId} has a different name than on line ${named.line}` });
 
     const higherRaw = get("higher_is_better");
     rows.push({
@@ -183,7 +181,10 @@ export function parseAbCsv(text: string): ParseResult {
       aggregation: get("aggregation") || undefined,
       higherIsBetter: higherRaw ? parseBool(higherRaw) : undefined,
     });
+    rowLines.push(line);
   }
+
+  warnings.push(...overlapWarnings(rows, rowLines));
 
   if (parsed.errors.length) {
     for (const e of parsed.errors.slice(0, 20)) {
@@ -193,4 +194,34 @@ export function parseAbCsv(text: string): ParseResult {
 
   if (!rows.length && !errors.length) errors.push({ line: 0, message: "No data rows found." });
   return { rows, errors, warnings };
+}
+
+/**
+ * Periods for the same test / variant / market / metric must not overlap,
+ * otherwise combining them across dates would count the same days twice.
+ */
+export function overlapWarnings(rows: DataRow[], lines: number[] = []): ParseIssue[] {
+  const groups = new Map<string, number[]>();
+  rows.forEach((r, i) => {
+    const k = [r.testId, r.variant, r.market, r.metric].join("\u0000");
+    const g = groups.get(k);
+    if (g) g.push(i);
+    else groups.set(k, [i]);
+  });
+  const out: ParseIssue[] = [];
+  for (const idxs of groups.values()) {
+    if (idxs.length < 2) continue;
+    idxs.sort((a, b) => rows[a].periodStart.localeCompare(rows[b].periodStart));
+    for (let j = 1; j < idxs.length; j++) {
+      const prev = rows[idxs[j - 1]];
+      const cur = rows[idxs[j]];
+      if (cur.periodStart <= prev.periodEnd) {
+        out.push({
+          line: lines[idxs[j]] ?? 0,
+          message: `${cur.testId} / ${cur.variant} / ${cur.market} / ${cur.metric}: period ${cur.periodStart} to ${cur.periodEnd} overlaps ${lines[idxs[j - 1]] ? `line ${lines[idxs[j - 1]]} ` : ""}(${prev.periodStart} to ${prev.periodEnd}). Combined totals would double-count those days.`,
+        });
+      }
+    }
+  }
+  return out;
 }

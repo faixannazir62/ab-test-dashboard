@@ -65,7 +65,7 @@ export function Segmented<T extends string>({
   onChange,
 }: {
   label: string;
-  options: Array<{ value: T; label: string }>;
+  options: Array<{ value: T; label: string; disabled?: boolean }>;
   value: T;
   onChange: (v: T) => void;
 }) {
@@ -77,9 +77,10 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cx(
-            "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+            "rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:text-line-strong disabled:hover:bg-transparent",
             value === o.value ? "bg-ink text-white" : "text-muted hover:bg-canvas hover:text-ink",
           )}
         >
@@ -98,5 +99,6 @@ export function FieldLabel({ htmlFor, id, children }: { htmlFor?: string; id?: s
   );
 }
 
-export const inputClass =
-  "w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-ink";
+/** Input styling without a width, for inputs that size to their content. */
+export const inputBaseClass = "rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-ink";
+export const inputClass = `w-full ${inputBaseClass}`;
