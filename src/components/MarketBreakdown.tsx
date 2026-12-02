@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { computeMetric, relativeLift, type DataIndex } from "@/lib/analysis";
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
-import { Card, CardHeader, cx, FieldLabel, LiftBadge, selectClass } from "./ui";
+import { cx, FieldLabel, inputClass, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
   index: DataIndex;
@@ -33,14 +33,15 @@ export function MarketBreakdown({ index, testId, markets, variants, baseline, de
   if (!def) return null;
 
   return (
-    <Card>
-      <CardHeader
-        title="Market breakdown"
-        subtitle="One metric per market — the bottom row is the blended total used above when all markets are selected."
+    <Panel labelledBy="by-market">
+      <PanelHeader
+        id="by-market"
+        title="By market"
+        subtitle="One metric in each market. The last row is the combined figure used when all markets are selected."
         actions={
-          <div className="w-full sm:w-60">
+          <div className="w-full sm:w-64">
             <FieldLabel htmlFor="breakdown-metric">Metric</FieldLabel>
-            <select id="breakdown-metric" className={selectClass} value={def.key} onChange={(e) => onMetricChange(e.target.value)}>
+            <select id="breakdown-metric" className={inputClass} value={def.key} onChange={(e) => onMetricChange(e.target.value)}>
               {defs.map((d) => (
                 <option key={d.key} value={d.key}>{d.label}</option>
               ))}
@@ -48,26 +49,26 @@ export function MarketBreakdown({ index, testId, markets, variants, baseline, de
           </div>
         }
       />
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto border-t border-line">
         <table className="w-full min-w-[480px] text-sm">
           <thead>
             <tr className="border-b border-line text-left">
-              <th scope="col" className="px-5 py-3 text-[11px] font-semibold uppercase tracking-wide text-muted">Market</th>
+              <th scope="col" className="px-5 py-3 font-medium text-muted">Market</th>
               {variants.map((v) => (
-                <th key={v} scope="col" className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-ink">{v}</th>
+                <th key={v} scope="col" className="px-4 py-3 font-semibold text-ink">{v}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {table.map((row) => (
-              <tr key={row.label} className={cx("border-b border-line last:border-0", row.total && "bg-canvas/70 font-semibold")}>
-                <th scope="row" className="px-5 py-3 text-left font-medium text-ink">{row.label}</th>
+              <tr key={row.label} className={cx("border-b border-line last:border-0", row.total && "bg-canvas")}>
+                <th scope="row" className={cx("px-5 py-3 text-left text-ink", row.total ? "font-semibold" : "font-medium")}>{row.label}</th>
                 {row.cells.map((c, i) => (
                   <td key={variants[i]} className="px-4 py-3" title={c.method}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="tabular-nums text-ink">{formatValue(c.value, def.format)}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className={cx("text-ink", row.total && "font-semibold")}>{formatValue(c.value, def.format)}</span>
                       {c.lift !== undefined && <LiftBadge lift={c.lift} higherIsBetter={def.higherIsBetter} neutral={def.aggregation.kind === "sum"} />}
-                    </div>
+                    </span>
                   </td>
                 ))}
               </tr>
@@ -75,6 +76,6 @@ export function MarketBreakdown({ index, testId, markets, variants, baseline, de
           </tbody>
         </table>
       </div>
-    </Card>
+    </Panel>
   );
 }

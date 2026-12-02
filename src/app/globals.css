@@ -1,22 +1,36 @@
 @import "tailwindcss";
 
+/*
+ * Tokens. Ink (deep pine) is the only interactive accent; green / red / amber
+ * carry meaning (win / loss / caution) and are never used as decoration.
+ */
 @theme {
-  --color-canvas: #f6f7f9;
+  --color-canvas: #f1f3f0;
   --color-surface: #ffffff;
-  --color-ink: #111827;
-  --color-muted: #6b7280;
-  --color-line: #e5e7eb;
-  --color-accent: #4f46e5;
-  --color-accent-soft: #eef2ff;
-  --color-good: #047857;
-  --color-good-soft: #ecfdf5;
-  --color-bad: #b91c1c;
-  --color-bad-soft: #fef2f2;
-  --color-warn: #b45309;
-  --color-warn-soft: #fffbeb;
-  --color-neutral-soft: #f3f4f6;
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-ink: #14302a;
+  --color-muted: #56635d;
+  --color-line: #d9ded9;
+  --color-line-strong: #b9c2bc;
+  --color-good: #17804a;
+  --color-good-soft: #e5f3ea;
+  --color-bad: #b42318;
+  --color-bad-soft: #fbeae8;
+  --color-warn: #9a5b00;
+  --color-warn-soft: #fbf1dc;
+  --color-neutral: #8a958f;
+  --color-neutral-soft: #e9ece9;
+
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+
+  /* Type scale: 12 / 14 / 16 / 20 / display */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.3;
 }
 
 :root {
@@ -26,5 +40,34 @@
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
-  font-family: var(--font-sans);
+  /* Reference the next/font variable directly: Tailwind drops unused theme vars. */
+  font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Visible keyboard focus on every interactive element. */
+:where(a, button, select, input, summary, label[for]):focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* The verdict headline: the type treatment is the hero. */
+.display {
+  font-size: clamp(1.625rem, 1.1rem + 1.9vw, 2.5rem);
+  line-height: 1.12;
+  font-weight: 600;
+  font-stretch: 82%;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildIndex, listTests, qualityChecks } from "@/lib/analysis";
 import { parseAbCsv } from "@/lib/csv";
-import { buildMetricDefinitions, GROUP_ORDER, humanize } from "@/lib/metrics";
+import { buildMetricDefinitions, GROUP_LABELS, GROUP_ORDER, humanize } from "@/lib/metrics";
 import type { DataRow, MetricGroup, ParseIssue } from "@/lib/types";
 import { buildComparison } from "@/lib/view-model";
 import { ComparisonTable } from "./ComparisonTable";
 import { DataPanel, type UploadMode } from "./DataPanel";
 import { MarketBreakdown } from "./MarketBreakdown";
-import { TestOverview } from "./TestOverview";
-import { cx, FieldLabel, Segmented, selectClass } from "./ui";
+import { VerdictHero } from "./VerdictHero";
+import { cx, FieldLabel, inputClass, Segmented } from "./ui";
 
 export interface Dataset {
   rows: DataRow[];
@@ -63,7 +63,7 @@ export function Dashboard({ initial, initialFilters }: { initial: Dataset; initi
   const safeBaseline = test?.variants.includes(baseline) ? baseline : test?.variants[0] ?? "";
   const variants = (test?.variants ?? []).filter((v) => v === safeBaseline || !hidden.includes(v));
   const selectedMarkets = safeMarket === ALL ? test?.markets ?? [] : [safeMarket];
-  const marketLabel = safeMarket === ALL ? `All markets (${(test?.markets ?? []).join(", ")})` : safeMarket;
+  const marketLabel = safeMarket === ALL ? `All markets: ${(test?.markets ?? []).join(", ")}` : `${safeMarket} only`;
 
   // Reflect filters in the URL so a view can be shared/bookmarked.
   useEffect(() => {
@@ -157,56 +157,48 @@ export function Dashboard({ initial, initialFilters }: { initial: Dataset; initi
   if (!test || !comparison) {
     return (
       <div className="space-y-6">
-        <p className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">No test data could be loaded. Upload a CSV below.</p>
+        <div className="rounded-xl border border-line bg-surface p-8">
+          <h2 className="text-lg font-semibold text-ink">No test results to show</h2>
+          <p className="mt-1 max-w-prose text-sm text-muted">The data file couldn&apos;t be read or has no valid rows. Upload a CSV below to see results.</p>
+        </div>
         {dataPanel}
       </div>
     );
   }
 
-  const isExample = /example/i.test(test.datasetLabel);
-
   return (
-    <div className="space-y-6">
-      {isExample && (
-        <p className="rounded-lg border border-warn/30 bg-warn-soft px-4 py-2 text-xs text-warn">
-          {test.datasetLabel}
-        </p>
-      )}
-
-      {/* Filters */}
-      <section aria-label="Filters" className="rounded-xl border border-line bg-surface p-4 shadow-sm">
-        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div>
-            <FieldLabel htmlFor="test-select">Test</FieldLabel>
-            <select id="test-select" className={selectClass} value={test.id} onChange={(e) => changeTest(e.target.value)}>
-              {tests.map((t) => (
-                <option key={t.id} value={t.id}>{t.name} ({t.id})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <FieldLabel htmlFor="baseline-select">Compare against</FieldLabel>
-            <select id="baseline-select" className={selectClass} value={safeBaseline} onChange={(e) => setBaseline(e.target.value)}>
-              {test.variants.map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </select>
-          </div>
+    <div className="space-y-10">
+      {/* Filters: a toolbar, so the verdict below always reflects them. */}
+      <section aria-label="Filters" className="flex flex-wrap items-end gap-x-6 gap-y-4 border-b border-line pb-6">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[22rem] sm:flex-1">
+          <FieldLabel htmlFor="test-select">Test</FieldLabel>
+          <select id="test-select" className={inputClass} value={test.id} onChange={(e) => changeTest(e.target.value)}>
+            {tests.map((t) => (
+              <option key={t.id} value={t.id}>{t.name} ({t.id})</option>
+            ))}
+          </select>
         </div>
-
-        <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-4">
+        <div>
+          <FieldLabel id="market-label">Market</FieldLabel>
+          <Segmented
+            label="Market"
+            value={safeMarket}
+            onChange={setMarket}
+            options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
+          />
+        </div>
+        <div className="min-w-[10rem]">
+          <FieldLabel htmlFor="baseline-select">Compare with</FieldLabel>
+          <select id="baseline-select" className={inputClass} value={safeBaseline} onChange={(e) => setBaseline(e.target.value)}>
+            {test.variants.map((v) => (
+              <option key={v} value={v}>{v}</option>
+            ))}
+          </select>
+        </div>
+        {test.variants.length > 2 && (
           <div>
-            <FieldLabel>Market</FieldLabel>
-            <Segmented
-              label="Market"
-              value={safeMarket}
-              onChange={setMarket}
-              options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
-            />
-          </div>
-          <div>
-            <FieldLabel>Variants</FieldLabel>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Variants shown">
+            <FieldLabel id="variants-label">Show variants</FieldLabel>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="variants-label">
               {test.variants.map((v) => {
                 const on = v === safeBaseline || !hidden.includes(v);
                 return (
@@ -216,53 +208,61 @@ export function Dashboard({ initial, initialFilters }: { initial: Dataset; initi
                     aria-pressed={on}
                     disabled={v === safeBaseline}
                     onClick={() => toggleVariant(v)}
-                    title={v === safeBaseline ? "The baseline is always shown" : on ? "Hide this variant" : "Show this variant"}
                     className={cx(
-                      "rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:cursor-default",
-                      on ? "border-accent/40 bg-accent-soft text-accent" : "border-line text-muted hover:text-ink",
+                      "inline-flex items-center gap-1.5 rounded-md border bg-surface px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-default",
+                      on ? "border-ink text-ink" : "border-line-strong text-muted hover:text-ink",
                     )}
                   >
-                    {on ? "✓ " : ""}{v}
+                    <span aria-hidden="true" className={cx("grid h-3.5 w-3.5 place-items-center rounded-sm border text-[0.6rem] leading-none", on ? "border-ink bg-ink text-white" : "border-line-strong")}>
+                      {on ? "✓" : ""}
+                    </span>
+                    {v}
+                    {v === safeBaseline && <span className="text-xs font-normal text-muted">(always shown)</span>}
                   </button>
                 );
               })}
             </div>
           </div>
-          <div className="min-w-[180px]">
-            <FieldLabel htmlFor="metric-set">Metrics</FieldLabel>
-            <select id="metric-set" className={selectClass} value={metricSet} onChange={(e) => setMetricSet(e.target.value as MetricSet)}>
+        )}
+      </section>
+
+      <VerdictHero test={test} baseline={safeBaseline} comparison={comparison} marketLabel={marketLabel} />
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="min-w-[12rem]">
+            <FieldLabel htmlFor="metric-set">Metric group</FieldLabel>
+            <select id="metric-set" className={inputClass} value={metricSet} onChange={(e) => setMetricSet(e.target.value as MetricSet)}>
               <option value="all">All metrics ({defs.length})</option>
-              <option value="required">Required metrics only</option>
+              <option value="required">The 8 core metrics</option>
               {GROUP_ORDER.filter((g) => defs.some((d) => d.group === g)).map((g) => (
-                <option key={g} value={g}>{g}</option>
+                <option key={g} value={g}>{GROUP_LABELS[g]}</option>
               ))}
             </select>
           </div>
-          <div className="min-w-[180px] flex-1">
-            <FieldLabel htmlFor="metric-search">Search metrics</FieldLabel>
+          <div className="min-w-[12rem] flex-1 sm:max-w-xs">
+            <FieldLabel htmlFor="metric-search">Find a metric</FieldLabel>
             <input
               id="metric-search"
               type="search"
               maxLength={60}
-              placeholder="e.g. rate, revenue…"
-              className={selectClass}
+              placeholder="Rate, revenue, cart…"
+              className={inputClass}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
         </div>
-      </section>
 
-      <TestOverview test={test} variants={variants} baseline={safeBaseline} comparison={comparison} marketLabel={marketLabel} />
-
-      <ComparisonTable
-        rows={visibleRows}
-        variants={variants}
-        baseline={safeBaseline}
-        sessionsByVariant={comparison.sessionsByVariant}
-        labelOf={labelOf}
-        marketLabel={marketLabel}
-      />
+        <ComparisonTable
+          rows={visibleRows}
+          variants={variants}
+          baseline={safeBaseline}
+          sessionsByVariant={comparison.sessionsByVariant}
+          labelOf={labelOf}
+          marketLabel={marketLabel}
+        />
+      </div>
 
       <MarketBreakdown
         index={index}

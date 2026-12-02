@@ -1,4 +1,14 @@
-import { computeMetric, relativeLift, sampleRatioMismatch, twoProportionZTest, type DataIndex, type ProportionTest, type SrmResult } from "./analysis";
+import {
+  computeMetric,
+  liftConfidenceInterval,
+  relativeLift,
+  sampleRatioMismatch,
+  twoProportionZTest,
+  type DataIndex,
+  type LiftInterval,
+  type ProportionTest,
+  type SrmResult,
+} from "./analysis";
 import type { MetricDefinition } from "./types";
 
 export interface ComparisonCell {
@@ -10,13 +20,12 @@ export interface ComparisonCell {
   isBaseline: boolean;
   isBest: boolean;
   significance?: ProportionTest | null; // conversion rate only
+  interval?: LiftInterval | null; // conversion rate only
 }
 
 export interface ComparisonRow {
   def: MetricDefinition;
   cells: ComparisonCell[];
-  /** Largest absolute value in the row — used to scale the inline bars. */
-  max: number;
   /** Volume metrics (sums) depend on traffic, so their lift is not colour-coded as good/bad. */
   isVolume: boolean;
 }
@@ -71,12 +80,14 @@ export function buildComparison(
         const n2 = sessionsByVariant[c.variant];
         const x1 = get(baseline, purchasesDef);
         const x2 = get(c.variant, purchasesDef);
-        cell.significance = n1 && n2 && x1 !== null && x2 !== null ? twoProportionZTest(x1, n1, x2, n2) : null;
+        const ok = n1 && n2 && x1 !== null && x2 !== null;
+        cell.significance = ok ? twoProportionZTest(x1, n1, x2, n2) : null;
+        cell.interval = ok ? liftConfidenceInterval(x1, n1, x2, n2) : null;
       }
       return cell;
     });
 
-    return { def, cells, max: Math.max(0, ...comparable.map(Math.abs)), isVolume };
+    return { def, cells, isVolume };
   });
 
   const sessions = variants.map((v) => sessionsByVariant[v]);

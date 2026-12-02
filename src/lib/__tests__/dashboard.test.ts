@@ -247,3 +247,38 @@ describe("view model (what the table shows)", () => {
     expect(c.srm?.mismatch).toBe(false);
   });
 });
+
+describe("conversion lift confidence interval", () => {
+  it("matches a hand calculation and agrees with the z-test", async () => {
+    const { liftConfidenceInterval } = await import("../analysis");
+    // T001 all markets: Control 1302/33700, V2-FAQ 1440/33200
+    const p1 = 1302 / 33700, p2 = 1440 / 33200;
+    const se = Math.sqrt((p1 * (1 - p1)) / 33700 + (p2 * (1 - p2)) / 33200);
+    const ci = liftConfidenceInterval(1302, 33700, 1440, 33200)!;
+    expect(ci.lift).toBeCloseTo(p2 / p1 - 1, 12);
+    expect(ci.low).toBeCloseTo((p2 - p1 - 1.959964 * se) / p1, 12);
+    expect(ci.high).toBeCloseTo((p2 - p1 + 1.959964 * se) / p1, 12);
+    expect(ci.low).toBeGreaterThan(0); // significant → interval excludes zero
+
+    // T002 all markets: V2-Headline is significantly worse → interval entirely below zero
+    const v2 = liftConfidenceInterval(441 + 144, 12600 + 4800, 389 + 119, 12540 + 4760)!;
+    expect(v2.high).toBeLessThan(0);
+    // T001 GB only: not significant → interval crosses zero
+    const gb = liftConfidenceInterval(322, 9200, 353, 9050)!;
+    expect(gb.low).toBeLessThan(0);
+    expect(gb.high).toBeGreaterThan(0);
+  });
+
+  it("interval and z-test verdicts agree for every test, market and variant", async () => {
+    const { buildComparison } = await import("../view-model");
+    for (const t of listTests(parsed.rows)) {
+      for (const ms of [t.markets, ...t.markets.map((m) => [m])]) {
+        const c = buildComparison(index, t.id, ms, t.variants, t.variants[0], defs, labelOf);
+        for (const cell of c.rows.find((r) => r.def.key === "conversion_rate")!.cells.slice(1)) {
+          const excludesZero = cell.interval!.low > 0 || cell.interval!.high < 0;
+          expect(excludesZero).toBe(cell.significance!.significant);
+        }
+      }
+    }
+  });
+});

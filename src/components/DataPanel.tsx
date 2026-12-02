@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { MAX_FILE_BYTES } from "@/lib/csv";
 import type { ParseIssue } from "@/lib/types";
-import { Badge, Card, CardHeader, cx, Segmented } from "./ui";
+import { Badge, cx, Panel, PanelHeader, Segmented } from "./ui";
 
 export type UploadMode = "replace" | "append";
 
@@ -19,6 +19,9 @@ interface Props {
   onReset: () => void;
 }
 
+const MAX_MB = MAX_FILE_BYTES / 1024 / 1024;
+const code = "rounded bg-neutral-soft px-1 py-0.5 text-[0.8em] text-ink";
+
 export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors, warnings, quality, onUpload, onReset }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<UploadMode>("append");
@@ -27,13 +30,13 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setMessage(null);
-    if (!/\.csv$/i.test(file.name)) return setMessage({ tone: "bad", text: "Please choose a .csv file." });
-    if (file.size > MAX_FILE_BYTES) return setMessage({ tone: "bad", text: `File is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.` });
+    if (!/\.csv$/i.test(file.name)) return setMessage({ tone: "bad", text: `${file.name} isn't a CSV file. Choose a file ending in .csv.` });
+    if (file.size > MAX_FILE_BYTES) return setMessage({ tone: "bad", text: `${file.name} is over ${MAX_MB} MB. Split it into smaller files.` });
     try {
       const err = onUpload(await file.text(), file.name, mode);
-      setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Loaded ${file.name}.` });
+      setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Uploaded ${file.name}.` });
     } catch {
-      setMessage({ tone: "bad", text: "Could not read that file." });
+      setMessage({ tone: "bad", text: `${file.name} couldn't be read. Check that it's a plain-text CSV.` });
     } finally {
       if (inputRef.current) inputRef.current.value = "";
     }
@@ -41,7 +44,8 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
 
   const qualityWarnings = quality.filter((q) => q.severity === "warning");
   const qualityInfo = quality.filter((q) => q.severity === "info");
-  const allIssues = [
+  const warningCount = warnings.length + qualityWarnings.length;
+  const issues = [
     ...errors.map((e) => ({ tone: "bad" as const, ...e })),
     ...warnings.map((w) => ({ tone: "warn" as const, ...w })),
     ...qualityWarnings.map((q) => ({ tone: "warn" as const, ...q })),
@@ -49,86 +53,84 @@ export function DataPanel({ sourceLabel, rowCount, metricCount, isCustom, errors
   ];
 
   return (
-    <Card>
-      <CardHeader
-        title="Data & metrics"
-        subtitle={<>Source: <span className="font-medium text-ink">{sourceLabel}</span> · {rowCount.toLocaleString()} rows · {metricCount} metrics</>}
-        actions={isCustom ? <button type="button" onClick={onReset} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-canvas">Reset to server data</button> : undefined}
+    <Panel labelledBy="data">
+      <PanelHeader
+        id="data"
+        title="Data and metrics"
+        subtitle={`${rowCount.toLocaleString()} rows and ${metricCount} metrics from ${sourceLabel}.`}
+        actions={
+          isCustom ? (
+            <button type="button" onClick={onReset} className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-ink hover:bg-canvas">
+              Use original data
+            </button>
+          ) : undefined
+        }
       />
-      <div className="grid gap-6 p-5 lg:grid-cols-2">
-        <div className="space-y-3">
-          <h3 className="text-xs font-semibold text-ink">Add metrics or data — no rebuild needed</h3>
-          <ol className="list-decimal space-y-1.5 pl-4 text-xs text-muted">
-            <li>Add rows to the CSV with a new <code className="rounded bg-neutral-soft px-1">metric</code> key (snake_case) and a <code className="rounded bg-neutral-soft px-1">value_format</code> of <code className="rounded bg-neutral-soft px-1">integer</code>, <code className="rounded bg-neutral-soft px-1">currency_usd</code> or <code className="rounded bg-neutral-soft px-1">rate</code>.</li>
-            <li>The dashboard discovers it automatically, formats it, and places it under <em>Additional</em>.</li>
-            <li>Optional columns: <code className="rounded bg-neutral-soft px-1">metric_label</code>, <code className="rounded bg-neutral-soft px-1">higher_is_better</code>, and <code className="rounded bg-neutral-soft px-1">aggregation</code> (<code>sum</code>, <code>ratio:revenue/sessions</code>, <code>weighted_mean:purchases</code>).</li>
-            <li>Update the server file or the <code className="rounded bg-neutral-soft px-1">DATA_CSV_URL</code> sheet (picked up within 60 s), or upload a CSV below to preview instantly.</li>
-          </ol>
-          <a href="/templates/new-metric-template.csv" download className="inline-block text-xs font-medium text-accent hover:underline">
-            Download a new-metric template CSV
+      <div className="grid gap-8 border-t border-line p-5 lg:grid-cols-2">
+        <div>
+          <h3 className="text-base font-semibold text-ink">Add a metric</h3>
+          <ul className="mt-2 max-w-prose list-disc space-y-2 pl-5 text-sm text-muted">
+            <li>
+              Add rows to the CSV with a new <code className={code}>metric</code> name and a <code className={code}>value_format</code> of{" "}
+              <code className={code}>integer</code>, <code className={code}>currency_usd</code> or <code className={code}>rate</code>. It appears here
+              on the next page load, with no rebuild.
+            </li>
+            <li>
+              Optional columns set its name (<code className={code}>metric_label</code>), direction (<code className={code}>higher_is_better</code>) and
+              how markets combine (<code className={code}>aggregation</code>: <code className={code}>sum</code>,{" "}
+              <code className={code}>ratio:revenue/sessions</code> or <code className={code}>weighted_mean:purchases</code>).
+            </li>
+          </ul>
+          <a href="/templates/new-metric-template.csv" download className="mt-3 inline-block text-sm font-medium text-ink underline underline-offset-4 hover:text-good">
+            Download the metric template
           </a>
         </div>
 
-        <div className="space-y-3">
-          <h3 className="text-xs font-semibold text-ink">Upload a CSV (processed only in your browser)</h3>
-          <Segmented<UploadMode>
-            label="Upload mode"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "append", label: "Add rows to current data" },
-              { value: "replace", label: "Replace all data" },
-            ]}
-          />
-          <div>
-            <input
-              ref={inputRef}
-              id="csv-upload"
-              type="file"
-              accept=".csv,text/csv"
-              className="sr-only"
-              onChange={(e) => handleFile(e.target.files?.[0])}
+        <div>
+          <h3 className="text-base font-semibold text-ink">Try a CSV here</h3>
+          <p className="mt-2 max-w-prose text-sm text-muted">The file stays in your browser and isn&apos;t saved. Up to {MAX_MB} MB.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Segmented<UploadMode>
+              label="What to do with the file"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "append", label: "Add to current data" },
+                { value: "replace", label: "Replace current data" },
+              ]}
             />
-            <label
-              htmlFor="csv-upload"
-              className="inline-flex cursor-pointer items-center rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-accent/90 focus-within:outline-2"
-            >
-              Choose CSV file…
+            <input ref={inputRef} id="csv-upload" type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => handleFile(e.target.files?.[0])} />
+            <label htmlFor="csv-upload" className="cursor-pointer rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
+              Upload CSV
             </label>
-            <span className="ml-3 text-[11px] text-muted">Max {MAX_FILE_BYTES / 1024 / 1024} MB</span>
           </div>
-          {message && <p role="status" className={cx("text-xs", message.tone === "good" ? "text-good" : "text-bad")}>{message.text}</p>}
+          {message && <p role="status" className={cx("mt-2 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>{message.text}</p>}
         </div>
       </div>
 
-      <details className="border-t border-line px-5 py-3" open={errors.length > 0 || qualityWarnings.length > 0}>
-        <summary className="cursor-pointer text-xs font-semibold text-ink">
-          Data checks{" "}
-          {allIssues.length === 0 ? (
-            <Badge tone="good">All checks passed</Badge>
-          ) : (
-            <>
-              {errors.length > 0 && <Badge tone="bad">{errors.length} error(s)</Badge>}{" "}
-              {warnings.length + qualityWarnings.length > 0 && <Badge tone="warn">{warnings.length + qualityWarnings.length} warning(s)</Badge>}{" "}
-              {qualityInfo.length > 0 && <Badge>{qualityInfo.length} note(s)</Badge>}
-            </>
-          )}
+      <details className="border-t border-line px-5 py-4" open={errors.length > 0 || qualityWarnings.length > 0}>
+        <summary className="cursor-pointer text-sm font-semibold text-ink">
+          <span className="mr-2">Data checks</span>
+          {issues.length === 0 && <Badge tone="good">All passed</Badge>}
+          {errors.length > 0 && <Badge tone="bad">{errors.length === 1 ? "1 error" : `${errors.length} errors`}</Badge>}{" "}
+          {warningCount > 0 && <Badge tone="warn">{warningCount === 1 ? "1 warning" : `${warningCount} warnings`}</Badge>}{" "}
+          {qualityInfo.length > 0 && <Badge>{qualityInfo.length === 1 ? "1 note" : `${qualityInfo.length} notes`}</Badge>}
         </summary>
-        <p className="mt-2 text-xs text-muted">
-          Every row is validated (columns, numbers, dates, duplicates, rate range). Reported conversion rate, AOV and revenue per visitor are re-derived from
-          purchases, revenue and sessions and compared; the funnel order is checked too.
+        <p className="mt-2 max-w-prose text-sm text-muted">
+          Every row is checked for missing columns, bad numbers and dates, duplicates and out-of-range rates. Conversion rate, AOV and revenue per
+          visitor are recalculated from purchases, revenue and sessions and compared with the file, and the funnel order is checked.
         </p>
-        {allIssues.length > 0 && (
-          <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto text-xs">
-            {allIssues.slice(0, 200).map((i, n) => (
-              <li key={n} className={cx(i.tone === "bad" ? "text-bad" : i.tone === "warn" ? "text-warn" : "text-muted")}>
-                {i.line > 0 && <span className="font-mono">Line {i.line}: </span>}
+        {issues.length > 0 && (
+          <ul className="mt-3 max-h-56 space-y-1 overflow-y-auto text-sm">
+            {issues.slice(0, 200).map((i, n) => (
+              <li key={n} className={i.tone === "bad" ? "text-bad" : i.tone === "warn" ? "text-warn" : "text-muted"}>
+                {i.line > 0 && <span className="font-medium">Line {i.line}: </span>}
                 {i.message}
               </li>
             ))}
           </ul>
         )}
       </details>
-    </Card>
+    </Panel>
   );
 }

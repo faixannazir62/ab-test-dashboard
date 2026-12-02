@@ -5,35 +5,39 @@ export function cx(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(" ");
 }
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx("rounded-xl border border-line bg-surface shadow-sm", className)}>{children}</section>;
+/** A bordered panel. No shadow: borders group content, they don't decorate it. */
+export function Panel({ children, className, labelledBy }: { children: ReactNode; className?: string; labelledBy?: string }) {
+  return (
+    <section aria-labelledby={labelledBy} className={cx("rounded-xl border border-line bg-surface", className)}>
+      {children}
+    </section>
+  );
 }
 
-export function CardHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PanelHeader({ id, title, subtitle, actions }: { id?: string; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
-      <div>
-        <h2 className="text-sm font-semibold text-ink">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+    <div className="flex flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
+      <div className="max-w-prose">
+        <h2 id={id} className="text-lg font-semibold text-ink">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions}
     </div>
   );
 }
 
-type Tone = "neutral" | "good" | "bad" | "info" | "warn";
+type Tone = "neutral" | "good" | "bad" | "warn";
 
 const TONES: Record<Tone, string> = {
   neutral: "bg-neutral-soft text-muted",
   good: "bg-good-soft text-good",
   bad: "bg-bad-soft text-bad",
-  info: "bg-accent-soft text-accent",
   warn: "bg-warn-soft text-warn",
 };
 
 export function Badge({ tone = "neutral", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums", TONES[tone])}>
+    <span title={title} className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums", TONES[tone])}>
       {children}
     </span>
   );
@@ -48,7 +52,7 @@ export function LiftBadge({ lift, higherIsBetter, neutral, title }: { lift: numb
   const arrow = flat ? "" : lift > 0 ? "▲" : "▼";
   return (
     <Badge tone={tone} title={title}>
-      {arrow && <span aria-hidden="true" className="text-[8px]">{arrow}</span>}
+      {arrow && <span aria-hidden="true" className="text-[0.6rem]">{arrow}</span>}
       {formatLift(lift)}
     </Badge>
   );
@@ -66,7 +70,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap rounded-lg border border-line bg-canvas p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -75,8 +79,8 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent",
-            value === o.value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+            "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+            value === o.value ? "bg-ink text-white" : "text-muted hover:bg-canvas hover:text-ink",
           )}
         >
           {o.label}
@@ -86,13 +90,13 @@ export function Segmented<T extends string>({
   );
 }
 
-export function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
+export function FieldLabel({ htmlFor, id, children }: { htmlFor?: string; id?: string; children: ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-muted">
+    <label id={id} htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium text-muted">
       {children}
     </label>
   );
 }
 
-export const selectClass =
-  "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
+export const inputClass =
+  "w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-ink";

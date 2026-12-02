@@ -16,7 +16,7 @@ npm run build && npm start
 - **Side-by-side variants** for all required metrics: sessions, add to cart, checkout started, conversion rate, AOV, revenue per visitor, upsell take rate, subscription rate (plus purchases/revenue as supporting inputs).
 - **Filters:** test, market (All / per market), baseline variant, variant visibility, metric group, metric search. Filters are kept in the URL so a view can be shared.
 - **Lift vs baseline** (relative % and absolute difference), best variant highlighted, lower-is-better metrics handled (e.g. refund rate).
-- **Conversion significance:** two-sided two-proportion z-test. **Traffic-split (SRM) check:** chi-square test.
+- **Verdict first:** a plain-language result plus a 95% confidence-interval plot of conversion lift for each variant. **Conversion significance:** two-sided two-proportion z-test. **Traffic-split (SRM) check:** chi-square test.
 - **Market breakdown** for any metric, with the blended total.
 - **Data checks:** every row is validated, and the reported ratios are re-derived from their components and compared.
 

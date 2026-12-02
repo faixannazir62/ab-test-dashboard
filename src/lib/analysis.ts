@@ -203,6 +203,27 @@ export function twoProportionZTest(x1: number, n1: number, x2: number, n2: numbe
   return { z, pValue, significant: pValue < 0.05 };
 }
 
+export interface LiftInterval {
+  lift: number; // relative change vs baseline rate
+  low: number; // lower bound of the 95% interval (relative)
+  high: number; // upper bound of the 95% interval (relative)
+}
+
+/**
+ * 95% confidence interval for the relative lift of rate 2 over rate 1.
+ * Uses the unpooled (Wald) standard error of the absolute difference,
+ * scaled by the baseline rate.
+ */
+export function liftConfidenceInterval(x1: number, n1: number, x2: number, n2: number, z = 1.959964): LiftInterval | null {
+  if (n1 <= 0 || n2 <= 0) return null;
+  const p1 = x1 / n1;
+  const p2 = x2 / n2;
+  if (!(p1 > 0)) return null;
+  const se = Math.sqrt((p1 * (1 - p1)) / n1 + (p2 * (1 - p2)) / n2);
+  const diff = p2 - p1;
+  return { lift: diff / p1, low: (diff - z * se) / p1, high: (diff + z * se) / p1 };
+}
+
 /** Regularized upper incomplete gamma Q(a, x) (Numerical Recipes gammq). */
 function gammaQ(a: number, x: number): number {
   if (x <= 0) return 1;

@@ -23,18 +23,10 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="grid h-9 w-9 place-items-center rounded-lg bg-accent text-sm font-bold text-white" aria-hidden="true">A/B</div>
-            <div>
-              <h1 className="text-base font-semibold text-ink">A/B Test Dashboard</h1>
-              <p className="text-xs text-muted">Compare variants side by side across funnel, revenue and retention metrics.</p>
-            </div>
-          </div>
-        </div>
+      <header className="mx-auto max-w-7xl px-4 pt-8 sm:px-6">
+        <h1 className="text-base font-semibold text-ink">A/B test results</h1>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
         <Dashboard
           initial={{ rows: data.rows, errors: data.errors, warnings: data.warnings, sourceLabel: data.sourceLabel }}
           initialFilters={initialFilters}

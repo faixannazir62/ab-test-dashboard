@@ -98,6 +98,15 @@ export const METRIC_REGISTRY: Record<string, RegistryEntry> = {
 /** Display order of groups; discovered metrics land in "Additional". */
 export const GROUP_ORDER: MetricGroup[] = ["Funnel", "Revenue", "Retention & upsell", "Additional", "Supporting"];
 
+/** What each group is called on screen. */
+export const GROUP_LABELS: Record<MetricGroup, string> = {
+  Funnel: "Funnel",
+  Revenue: "Revenue",
+  "Retention & upsell": "Retention and upsell",
+  Additional: "Other metrics in the data",
+  Supporting: "Inputs to calculated metrics",
+};
+
 const LOWER_IS_BETTER_HINT = /(refund|churn|bounce|cancel|chargeback|cost|cpa|cac|return|abandon|unsubscribe|complaint|error|latency)/;
 
 export function humanize(key: string): string {
