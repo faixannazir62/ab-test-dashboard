@@ -38,8 +38,8 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
       if (!/\.csv$/i.test(file.name)) return setMessage({ tone: "bad", text: `${file.name} isn't a CSV file. Choose a file ending in .csv.` });
       if (file.size > MAX_FILE_BYTES) return setMessage({ tone: "bad", text: `${file.name} is over ${MAX_MB} MB. Split it into smaller files.` });
       const err = upload(await file.text(), file.name, hasData ? mode : "replace");
-      if (err) setMessage({ tone: "bad", text: err });
-      else onClose(); // Clean upload: show the results straight away.
+      // The results update behind the popup; the visitor closes it when ready.
+      setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Uploaded ${file.name}. The results behind this window are updated.` });
     } catch {
       setMessage({ tone: "bad", text: `${file.name} couldn't be read. Check that it's a plain-text CSV.` });
     } finally {
@@ -101,7 +101,7 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
             disabled={!sample.rows.length || source === "sample"}
             onClick={() => {
               loadSample();
-              onClose();
+              setMessage({ tone: "good", text: "Sample data loaded. The results behind this window are updated." });
             }}
             className="mt-4 self-start rounded-md border border-ink px-4 py-2 text-sm font-semibold text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -192,14 +192,24 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
 
       <div className="mt-6 flex items-center justify-between gap-3 border-t border-line px-6 py-4">
         {hasData ? (
-          <button type="button" onClick={clear} className="rounded-md px-3 py-2 text-sm font-semibold text-bad hover:bg-bad-soft">
+          <button
+            type="button"
+            onClick={() => {
+              clear();
+              setMessage(null);
+            }}
+            className="rounded-md px-3 py-2 text-sm font-semibold text-bad hover:bg-bad-soft">
             Clear data
           </button>
         ) : (
           <span />
         )}
-        <button type="button" onClick={onClose} className="rounded-md px-4 py-2 text-sm font-semibold text-ink hover:bg-canvas">
-          {hasData ? "Done" : "Close"}
+        <button
+          type="button"
+          onClick={onClose}
+          className={cx("rounded-md px-4 py-2 text-sm font-semibold", hasData ? "bg-ink text-white hover:bg-ink/90" : "text-ink hover:bg-canvas")}
+        >
+          {hasData ? "View results" : "Close"}
         </button>
       </div>
     </dialog>
