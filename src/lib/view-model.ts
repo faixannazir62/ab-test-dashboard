@@ -100,63 +100,6 @@ export function buildComparison(
 /* Chart data                                                          */
 /* ------------------------------------------------------------------ */
 
-const FUNNEL_STEPS: Array<{ key: string; label: string }> = [
-  { key: "add_to_cart", label: "Added to cart" },
-  { key: "checkout_started", label: "Started checkout" },
-  { key: "purchases", label: "Purchased" },
-];
-
-export interface FunnelStep {
-  key: string;
-  label: string;
-  /** Label of the step before (sessions for the first step). */
-  previousLabel: string;
-  values: Array<{
-    variant: string;
-    count: number | null;
-    /** count ÷ sessions */
-    shareOfSessions: number | null;
-    /** count ÷ the previous step's count */
-    fromPrevious: number | null;
-  }>;
-}
-
-/**
- * The purchase funnel as a share of sessions, so variants with different
- * traffic compare fairly. Uses the already-combined counts from the
- * comparison, so it always agrees with the table. Steps missing from the
- * data are skipped; fewer than two steps means there is no funnel to draw.
- */
-export function funnelSteps(comparison: Comparison): FunnelStep[] {
-  const rowOf = (key: string) => comparison.rows.find((r) => r.def.key === key);
-  const sessions = rowOf("sessions");
-  if (!sessions) return [];
-  const present = FUNNEL_STEPS.filter((s) => rowOf(s.key));
-  if (present.length < 2) return [];
-
-  let previous: { label: string; row: ComparisonRow } = { label: "Sessions", row: sessions };
-  return present.map((step) => {
-    const row = rowOf(step.key)!;
-    const prev = previous;
-    previous = { label: step.label, row };
-    return {
-      key: step.key,
-      label: step.label,
-      previousLabel: prev.label,
-      values: row.cells.map((c) => {
-        const s = sessions.cells.find((x) => x.variant === c.variant)?.value ?? null;
-        const p = prev.row.cells.find((x) => x.variant === c.variant)?.value ?? null;
-        return {
-          variant: c.variant,
-          count: c.value,
-          shareOfSessions: c.value !== null && s ? c.value / s : null,
-          fromPrevious: c.value !== null && p ? c.value / p : null,
-        };
-      }),
-    };
-  });
-}
-
 /**
  * Metrics whose change vs the baseline is meaningful on its own: rates and
  * averages. Totals (sums) are left out because they mostly reflect how much

@@ -260,7 +260,6 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         markets={test.markets}
         segments={test.segments}
         variants={variants}
-        allVariants={test.variants}
         baseline={safeBaseline}
         defs={defs}
         metricKey={breakdownMetric}

@@ -1,14 +1,14 @@
 "use client";
 
 import { formatLift, formatPValue, formatValue } from "@/lib/format";
-import { funnelSteps, liftRows, type Comparison, type ComparisonCell, type ComparisonRow } from "@/lib/view-model";
-import { GroupedBars, Legend, Swatch, TipBody, useTooltip, variantColor } from "./chart-parts";
+import { liftRows, type Comparison, type ComparisonCell, type ComparisonRow } from "@/lib/view-model";
+import { Swatch, TipBody, useTooltip, variantColor } from "./chart-parts";
 import { cx, LiftBadge, Panel, PanelHeader } from "./ui";
 
 /**
- * The visual summary: headline numbers, the purchase funnel, what changed vs
- * the baseline, and rates side by side. Every figure comes from the same
- * Comparison as the table, so the charts and the table always agree.
+ * The visual summary: headline numbers and what changed vs the baseline.
+ * Every figure comes from the same Comparison as the table, so the charts and
+ * the table always agree.
  *
  * Built for growth: chart size depends only on variants × metrics (never on
  * row count), long lists scroll inside their panel, and names truncate.
@@ -20,53 +20,29 @@ interface Props {
   baseline: string;
 }
 
-const HEADLINE_KEYS = ["conversion_rate", "revenue_per_visitor", "aov", "revenue"];
+/**
+ * Two headline numbers: conversion rate (did more people buy?) and revenue per
+ * visitor (did it make more money per visit? It folds in order value too).
+ */
+const HEADLINE_KEYS = ["conversion_rate", "revenue_per_visitor"];
 
 export function Visuals({ comparison, allVariants, baseline }: Props) {
-  const legend = comparison.rows[0]?.cells.map((c) => ({ label: c.variant, color: variantColor(allVariants, c.variant) })) ?? [];
-  const funnel = funnelSteps(comparison);
   const lifts = liftRows(comparison);
-  const rates = comparison.rows.filter((r) => r.def.format === "rate" && !r.isVolume && r.cells.some((c) => c.value !== null));
 
   return (
     <div className="space-y-6">
       <HeadlineCards comparison={comparison} allVariants={allVariants} baseline={baseline} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {funnel.length > 0 && (
-          <Panel labelledBy="funnel-title">
-            <PanelHeader
-              id="funnel-title"
-              title="Purchase funnel"
-              subtitle="Share of sessions that reached each step. Shown as a share, so variants with different traffic compare fairly."
-              actions={<Legend items={legend} />}
-            />
-            <div className="max-h-[30rem] overflow-y-auto px-5 pb-5" data-chart-scroll>
-              <FunnelChart comparison={comparison} allVariants={allVariants} />
-            </div>
-          </Panel>
-        )}
-
-        {lifts.length > 0 && (
-          <Panel labelledBy="lift-title">
-            <PanelHeader
-              id="lift-title"
-              title={`What changed compared with ${baseline}`}
-              subtitle="Rates and averages only; totals are left out because they mostly reflect how much traffic each variant got."
-              actions={<LiftLegend />}
-            />
-            <div className="max-h-[30rem] overflow-y-auto px-5 pb-5" data-chart-scroll>
-              <LiftChart rows={lifts} allVariants={allVariants} baseline={baseline} />
-            </div>
-          </Panel>
-        )}
-      </div>
-
-      {rates.length > 1 && (
-        <Panel labelledBy="rates-title">
-          <PanelHeader id="rates-title" title="Rates side by side" subtitle="Every rate in the data on one shared scale from 0." actions={<Legend items={legend} />} />
-          <div className="max-h-[32rem] overflow-y-auto px-5 pb-5" data-chart-scroll>
-            <RateBars rows={rates} allVariants={allVariants} />
+      {lifts.length > 0 && (
+        <Panel labelledBy="lift-title">
+          <PanelHeader
+            id="lift-title"
+            title={`What changed compared with ${baseline}`}
+            subtitle="Rates and averages only; totals are left out because they mostly reflect how much traffic each variant got."
+            actions={<LiftLegend />}
+          />
+          <div className="max-h-[40rem] overflow-y-auto px-5 pb-5" data-chart-scroll>
+            <LiftChart rows={lifts} allVariants={allVariants} baseline={baseline} />
           </div>
         </Panel>
       )}
@@ -82,7 +58,7 @@ function HeadlineCards({ comparison, allVariants, baseline }: Props) {
   const rows = HEADLINE_KEYS.map((k) => comparison.rows.find((r) => r.def.key === k)).filter((r): r is ComparisonRow => !!r);
   if (!rows.length) return null;
   return (
-    <section aria-label="Headline numbers" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label="Headline numbers" className="grid gap-4 sm:grid-cols-2">
       {rows.map((row) => (
         <article key={row.def.key} className="rounded-xl border border-line bg-surface p-5">
           <h3 className="text-sm font-medium text-muted">{row.def.label}</h3>
@@ -113,43 +89,6 @@ function HeadlineCards({ comparison, allVariants, baseline }: Props) {
         </article>
       ))}
     </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Funnel                                                              */
-/* ------------------------------------------------------------------ */
-
-function FunnelChart({ comparison, allVariants }: { comparison: Comparison; allVariants: string[] }) {
-  const steps = funnelSteps(comparison);
-  const max = Math.max(0, ...steps.flatMap((s) => s.values.map((v) => v.shareOfSessions ?? 0)));
-  return (
-    <GroupedBars
-      allVariants={allVariants}
-      max={max}
-      groups={steps.map((s) => ({
-        key: s.key,
-        label: s.label,
-        bars: s.values.map((v) => ({
-          variant: v.variant,
-          value: v.shareOfSessions,
-          text: formatValue(v.shareOfSessions, "rate"),
-          ariaLabel: `${v.variant}, ${s.label}: ${formatValue(v.shareOfSessions, "rate")} of sessions (${formatValue(v.count, "integer")})`,
-          tooltip: (
-            <TipBody
-              title={`${v.variant}: ${s.label.toLowerCase()}`}
-              color={variantColor(allVariants, v.variant)}
-              rows={[
-                ["Count", formatValue(v.count, "integer")],
-                ["Of sessions", formatValue(v.shareOfSessions, "rate")],
-                // The first step's previous step is sessions, already shown above.
-                ...(s.previousLabel === "Sessions" ? [] : [[`Of “${s.previousLabel.toLowerCase()}”`, formatValue(v.fromPrevious, "rate")] as [string, string]]),
-              ]}
-            />
-          ),
-        })),
-      }))}
-    />
   );
 }
 
@@ -194,7 +133,7 @@ function LiftChart({ rows, allVariants, baseline }: { rows: ComparisonRow[]; all
 
   return (
     <div ref={ref} className="relative">
-      <div className="space-y-4">
+      <div className="grid gap-x-12 gap-y-5 lg:grid-cols-2">
         {rows.map((row) => {
           const challengers = row.cells.filter((c) => !c.isBaseline);
           const sig = challengers.length === 1 ? challengers[0].significance : undefined;
@@ -263,58 +202,24 @@ function LiftChart({ rows, allVariants, baseline }: { rows: ComparisonRow[]; all
         })}
       </div>
 
-      <div className="mt-3 grid grid-cols-[minmax(4.5rem,7rem)_1fr_4.5rem] gap-3 text-xs text-muted" aria-hidden="true">
-        <span />
-        <div className="flex justify-between">
-          <span>{tick(-max)}</span>
-          <span>{tick(0)}</span>
-          <span>{tick(max)}</span>
-        </div>
-        <span />
+      {/* Axis under each column (the second only shows when there are two columns). */}
+      <div className="mt-3 grid gap-x-12 lg:grid-cols-2" aria-hidden="true">
+        {[0, 1].map((col) => (
+          <div key={col} className={cx("grid grid-cols-[minmax(4.5rem,7rem)_1fr_4.5rem] gap-3 text-xs text-muted", col === 1 && (rows.length > 1 ? "hidden lg:grid" : "hidden"))}>
+            <span />
+            <div className="flex justify-between">
+              <span>{tick(-max)}</span>
+              <span>{tick(0)}</span>
+              <span>{tick(max)}</span>
+            </div>
+            <span />
+          </div>
+        ))}
       </div>
       <p className="mt-3 text-xs text-muted">
         Only conversion rate has a significance test. Its black line is the 95% confidence interval; if it crosses 0, the change could be chance.
       </p>
       {tooltip}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Rates                                                               */
-/* ------------------------------------------------------------------ */
-
-function RateBars({ rows, allVariants }: { rows: ComparisonRow[]; allVariants: string[] }) {
-  const max = Math.max(0, ...rows.flatMap((r) => r.cells.map((c) => c.value ?? 0)));
-  return (
-    <div className="grid gap-x-10 gap-y-5 md:grid-cols-2">
-      {rows.map((row) => (
-        <GroupedBars
-          key={row.def.key}
-          allVariants={allVariants}
-          max={max}
-          groups={[
-            {
-              key: row.def.key,
-              label: row.def.label,
-              note: row.def.higherIsBetter ? undefined : "lower is better",
-              bars: row.cells.map((c) => ({
-                variant: c.variant,
-                value: c.value,
-                text: formatValue(c.value, "rate"),
-                ariaLabel: `${row.def.label}, ${c.variant}: ${formatValue(c.value, "rate")}`,
-                tooltip: (
-                  <TipBody
-                    title={`${row.def.label}: ${c.variant}`}
-                    color={variantColor(allVariants, c.variant)}
-                    rows={[["Value", formatValue(c.value, "rate")], ...(c.isBaseline ? [] : [["Change", formatLift(c.lift)] as [string, string]])]}
-                  />
-                ),
-              })),
-            },
-          ]}
-        />
-      ))}
     </div>
   );
 }

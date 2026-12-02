@@ -4,9 +4,9 @@ import { useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } fr
 import { cx } from "./ui";
 
 /**
- * Shared chart pieces: variant colours, legend, hover/focus tooltip and a
- * horizontal grouped-bar chart. Plain HTML/CSS (no chart library), so the
- * charts are light, crisp at any width and readable by screen readers.
+ * Shared chart pieces: variant colours, a swatch and a hover/focus tooltip.
+ * Plain HTML/CSS (no chart library), so the charts are light, crisp at any
+ * width and readable by screen readers.
  */
 
 /**
@@ -22,19 +22,6 @@ export function variantColor(allVariants: string[], variant: string): string {
 
 export function Swatch({ color, className }: { color: string; className?: string }) {
   return <span aria-hidden="true" className={cx("inline-block h-2.5 w-2.5 shrink-0 rounded-sm", className)} style={{ background: color }} />;
-}
-
-export function Legend({ items }: { items: Array<{ label: string; color: string }> }) {
-  return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" aria-label="Legend">
-      {items.map((i) => (
-        <li key={i.label} className="flex items-center gap-1.5">
-          <Swatch color={i.color} />
-          {i.label}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -91,61 +78,6 @@ export function useTooltip() {
   );
 
   return { ref, bind, tooltip };
-}
-
-/* ------------------------------------------------------------------ */
-/* Grouped horizontal bars                                             */
-/* ------------------------------------------------------------------ */
-
-export interface BarGroup {
-  key: string;
-  label: string;
-  note?: string;
-  bars: Array<{ variant: string; value: number | null; text: string; tooltip: ReactNode; ariaLabel: string }>;
-}
-
-/**
- * One block per group (a funnel step or a metric), one thin bar per variant,
- * all on a single shared scale starting at zero. Every bar is labelled with
- * its value, so colour is never the only way to read it.
- */
-export function GroupedBars({ groups, max, allVariants }: { groups: BarGroup[]; max: number; allVariants: string[] }) {
-  const { ref, bind, tooltip } = useTooltip();
-  return (
-    <div ref={ref} className="relative space-y-5">
-      {groups.map((g) => (
-        <div key={g.key}>
-          <p className="text-sm font-semibold text-ink">
-            {g.label}
-            {g.note && <span className="ml-2 font-normal text-muted">{g.note}</span>}
-          </p>
-          <div className="mt-2 space-y-1.5">
-            {g.bars.map((b) => (
-              <div key={b.variant} className="grid grid-cols-[minmax(4.5rem,7rem)_1fr] items-center gap-3">
-                <span className="truncate text-xs text-muted" title={b.variant}>{b.variant}</span>
-                <div className="flex min-w-0 items-center gap-2">
-                  <div className="relative h-3.5 min-w-0 flex-1 rounded-r bg-canvas">
-                    {b.value !== null && max > 0 && (
-                      <div
-                        tabIndex={0}
-                        role="img"
-                        aria-label={b.ariaLabel}
-                        {...bind(b.tooltip)}
-                        className="absolute inset-y-0 left-0 rounded-r-[4px] outline-offset-2 transition-[filter] hover:brightness-95"
-                        style={{ width: `${Math.max(0.5, (b.value / max) * 100)}%`, background: variantColor(allVariants, b.variant) }}
-                      />
-                    )}
-                  </div>
-                  <span className="w-[4.5rem] shrink-0 text-right text-xs font-semibold tabular-nums text-ink">{b.text}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-      {tooltip}
-    </div>
-  );
 }
 
 /** Tooltip body: a title line and label/value rows. */
