@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Decision, MarketResult, SideEffect } from "@/lib/decision";
 import { formatLift, formatP, formatValue } from "@/lib/format";
 import { Badge, cx, LiftBadge, Panel, PanelHeader } from "./ui";
@@ -24,10 +24,63 @@ const signedMoney = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${money.f
 const pct1 = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${(Math.abs(x) * 100).toFixed(1)}%`;
 const count = new Intl.NumberFormat("en-US");
 
+const OPEN_KEY = "ab-dashboard:summary-open";
+
+/**
+ * Optional extras beyond the required metrics, behind a show/hide heading.
+ * Closed by default so the required table sits right under the verdict; the
+ * choice is remembered in this browser (a convenience only, so failures are ignored).
+ */
 export function DecisionSummary({ decision }: { decision: Decision }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      setOpen(window.localStorage.getItem(OPEN_KEY) === "1");
+    } catch {
+      /* storage unavailable: stay closed */
+    }
+  }, []);
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    try {
+      window.localStorage.setItem(OPEN_KEY, next ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  return (
+    <section aria-labelledby="summary-title" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4">
+        <div className="min-w-0">
+          <h2 id="summary-title" className="text-lg font-semibold text-ink">Decision summary</h2>
+          <p className="mt-0.5 text-sm text-muted">
+            Optional: the recommendation, revenue impact, side effects and market-by-market results for {decision.challenger}.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls="summary-body"
+          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-ink px-4 py-2 text-sm font-semibold text-ink hover:bg-canvas"
+        >
+          {open ? "Hide summary" : "Show summary"}
+          <svg aria-hidden="true" viewBox="0 0 20 20" className={cx("h-4 w-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5.5 8l4.5 4.5L14.5 8" />
+          </svg>
+        </button>
+      </div>
+      {open && <SummaryBody decision={decision} />}
+    </section>
+  );
+}
+
+function SummaryBody({ decision }: { decision: Decision }) {
   const { challenger: chal, reference: ref } = decision;
   return (
-    <section aria-label="Decision summary" className="space-y-4">
+    <div id="summary-body" className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <RecommendationCard decision={decision} />
         <RevenueCard decision={decision} />
@@ -53,7 +106,7 @@ export function DecisionSummary({ decision }: { decision: Decision }) {
           <Markets items={decision.markets} chal={chal} ref_={ref} />
         </Panel>
       </div>
-    </section>
+    </div>
   );
 }
 
