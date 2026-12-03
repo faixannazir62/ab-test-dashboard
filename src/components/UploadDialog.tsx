@@ -19,7 +19,8 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
   const inputRef = useRef<HTMLInputElement>(null);
   const { dataset, source, notSaved, sample, defs, quality, loadSample, upload, clear } = useData();
   const [mode, setMode] = useState<UploadMode>("append");
-  const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
+  // "done" adds a "View the results" link that closes the popup.
+  const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string; done?: boolean } | null>(null);
   const hasData = dataset.rows.length > 0;
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
       if (file.size > MAX_FILE_BYTES) return setMessage({ tone: "bad", text: `${file.name} is over ${MAX_MB} MB. Split it into smaller files.` });
       const err = upload(await file.text(), file.name, hasData ? mode : "replace");
       // The results update behind the popup; the visitor closes it when ready.
-      setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Uploaded ${file.name}. The results behind this window are updated.` });
+      setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Uploaded "${file.name}".`, done: true });
     } catch {
       setMessage({ tone: "bad", text: `${file.name} couldn't be read. Check that it's a plain-text CSV.` });
     } finally {
@@ -101,7 +102,7 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
             disabled={!sample.rows.length || source === "sample"}
             onClick={() => {
               loadSample();
-              setMessage({ tone: "good", text: "Sample data loaded. The results behind this window are updated." });
+              setMessage({ tone: "good", text: "Sample data loaded.", done: true });
             }}
             className="mt-4 self-start rounded-md border border-ink px-4 py-2 text-sm font-semibold text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -133,7 +134,19 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
       </div>
 
       <div className="px-6">
-        {message && <p role="status" className={cx("mt-3 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>{message.text}</p>}
+        {message && (
+          <p role="status" className={cx("mt-3 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>
+            {message.text}
+            {message.done && (
+              <>
+                {" "}
+                <button type="button" onClick={onClose} className="font-semibold underline underline-offset-4 hover:text-ink">
+                  View the results.
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {notSaved && (
           <p role="status" className="mt-3 text-sm text-warn">This browser couldn&apos;t remember the data, so it will be gone after a reload.</p>
         )}
