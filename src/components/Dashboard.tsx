@@ -6,13 +6,13 @@ import { GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import type { MetricGroup } from "@/lib/types";
 import { buildComparison, metricsWithData } from "@/lib/view-model";
 import { buildDecision } from "@/lib/decision";
+import { buildVerdict, CONVERSION, goalCells } from "@/lib/goals";
 import { ComparisonTable } from "./ComparisonTable";
 import { useData } from "./DataProvider";
 import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
 import { UploadDialog } from "./UploadDialog";
-import { VerdictHero } from "./VerdictHero";
-import { DecisionSummary } from "./DecisionSummary";
+import { ResultSection } from "./ResultSection";
 import { FieldLabel, inputClass, Segmented } from "./ui";
 
 export interface InitialFilters {
@@ -102,6 +102,12 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
   // All of the test's reporting periods are combined.
   const segments = test ? segmentsFor(test, selectedMarkets) : [];
 
+  // Only metrics this test actually reports (a file can mix tests with different metrics).
+  const testDefs = useMemo(
+    () => (test ? metricsWithData(index, test.id, test.variants, test.segments.map((s) => s.id), defs, labelOf) : []),
+    [index, test, defs, labelOf],
+  );
+
   // Reflect filters in the URL so a view can be shared/bookmarked.
   useEffect(() => {
     if (!test) return;
@@ -112,12 +118,6 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     if (metricSet !== "all") params.set("metrics", metricSet);
     window.history.replaceState(null, "", `?${params.toString()}`);
   }, [test, safeMarket, safeBaseline, metricSet]);
-
-  // Only metrics this test actually reports (a file can mix tests with different metrics).
-  const testDefs = useMemo(
-    () => (test ? metricsWithData(index, test.id, test.variants, test.segments.map((s) => s.id), defs, labelOf) : []),
-    [index, test, defs, labelOf],
-  );
 
   const visibleDefs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -137,6 +137,14 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     () => (test && comparison ? buildDecision(index, test.id, test.variants, segments, comparison, safeBaseline, testDefs, labelOf) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- segments are derived from the keys below
     [index, test, comparison, safeBaseline, testDefs, labelOf],
+  );
+  const verdict = useMemo(
+    () =>
+      test && testDefs.some((d) => d.key === "conversion_rate")
+        ? buildVerdict(goalCells(index, test.id, variants, segments, safeBaseline, CONVERSION, testDefs, labelOf), safeBaseline, CONVERSION)
+        : { headline: "No conversion rate in this data.", rates: "", detail: "Add sessions and purchases for each variant to get a winner and a significance test." },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- arrays are derived from the keys below
+    [index, test?.id, variants.join(), segments.join(), safeBaseline, testDefs, labelOf],
   );
   // Also skip a metric the selected markets have no values for.
   const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def) && r.cells.some((c) => c.value !== null)) ?? [];
@@ -219,14 +227,13 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         </div>
       </section>
 
-      <VerdictHero
+      <ResultSection
         test={test}
-        baseline={safeBaseline}
-        comparison={comparison}
         marketLabel={marketLabel}
+        srm={comparison.srm}
+        verdict={verdict}
+        decision={decision}
       />
-
-      {decision && <DecisionSummary decision={decision} />}
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-4">

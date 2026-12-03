@@ -473,3 +473,36 @@ describe("built-in ratios from their inputs only", () => {
     expect(qualityChecks(buildIndex(p.rows), d).filter((q) => q.severity === "warning")).toEqual([]);
   });
 });
+
+describe("verdict (judged on conversion rate)", () => {
+  it("the verdict's rates and significance match the table's conversion rate row", async () => {
+    const { goalCells, CONVERSION } = await import("../goals");
+    const { buildComparison } = await import("../view-model");
+    const t = testOf("T002-EXAMPLE");
+    const sg = segs(t.id, t.markets);
+    const cells = goalCells(index, t.id, t.variants, sg, "Control", CONVERSION, defs, labelOf);
+    const row = buildComparison(index, t.id, sg, t.variants, "Control", defs, labelOf).rows.find((r) => r.def.key === "conversion_rate")!;
+    for (const c of row.cells) {
+      const g = cells.find((x) => x.variant === c.variant)!;
+      expect(g.value).toBeCloseTo(c.value!, 12);
+      if (!c.isBaseline) expect(g.significance!.pValue).toBeCloseTo(c.significance!.pValue, 12);
+    }
+  });
+
+  it("the headline names the metric and the rates line shows the real numbers", async () => {
+    const { buildVerdict, goalCells, CONVERSION } = await import("../goals");
+    const t = testOf("T001-EXAMPLE");
+    const v = buildVerdict(goalCells(index, t.id, t.variants, segs(t.id, t.markets), "Control", CONVERSION, defs, labelOf), "Control", CONVERSION);
+    expect(v.headline).toBe("V2-FAQ has a 12.26% higher conversion rate than Control.");
+    expect(v.rates).toBe("Conversion rate: Control 3.86%, V2-FAQ 4.34% (+0.47 pp).");
+    expect(v.detail).toBe("The difference is statistically significant at 95% confidence.");
+  });
+
+  it("names winners and losers together when a test has several variants", async () => {
+    const { buildVerdict, goalCells, CONVERSION } = await import("../goals");
+    const t = testOf("T002-EXAMPLE");
+    const v = buildVerdict(goalCells(index, t.id, t.variants, segs(t.id, t.markets), "Control", CONVERSION, defs, labelOf), "Control", CONVERSION);
+    expect(v.headline).toBe("V1-Headline has a 14.82% higher conversion rate than Control, while V2-Headline has a 12.66% lower conversion rate than Control.");
+    expect(v.detail).toBe("Each difference is statistically significant at 95% confidence.");
+  });
+});

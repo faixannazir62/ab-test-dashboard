@@ -3,8 +3,8 @@ import { Dashboard, type InitialFilters } from "@/components/Dashboard";
 import { loadDataset } from "@/lib/load-data";
 
 // The sample data is read per request (cheap: a small file), never baked in at
-// build time, so the file or DATA_CSV_URL can change with no rebuild. Visitors
-// start empty and choose the sample data or upload their own CSV.
+// build time, so the file or DATA_CSV_URL can change with no rebuild. A first
+// visit shows the sample data; visitors can upload their own CSV.
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

@@ -1,14 +1,7 @@
-import {
-  computeMetric,
-  parseSegmentId,
-  periodDays,
-  relativeLift,
-  twoProportionZTest,
-  type DataIndex,
-  type LiftInterval,
-} from "./analysis";
+import { computeMetric, parseSegmentId, periodDays, relativeLift, type DataIndex, type LiftInterval } from "./analysis";
+import { CONVERSION, goalCells, type Goal, type GoalCell } from "./goals";
 import type { MetricDefinition } from "./types";
-import type { Comparison, ComparisonCell } from "./view-model";
+import type { Comparison } from "./view-model";
 
 /**
  * The decision summary: what to do, what it is worth, what else it moves and
@@ -29,7 +22,7 @@ export interface SideEffect {
 
 export interface MarketResult {
   market: string;
-  reference: number | null; // conversion rate
+  reference: number | null; // the goal's rate
   challenger: number | null;
   lift: number | null;
   pValue: number | null;
@@ -50,11 +43,14 @@ export interface RevenueImpact {
 
 export interface Decision {
   status: DecisionStatus;
+  /** The metric the decision is judged on. */
+  goal: Goal;
   /** The variant the decision is about (the winner, or the leading / least-bad challenger). */
   challenger: string;
   /** The variant it is compared with: always the chosen baseline. */
   reference: string;
-  conversionLift: number | null;
+  /** Relative change in the goal's rate. */
+  lift: number | null;
   interval: LiftInterval | null;
   pValue: number | null;
   revenue: RevenueImpact | null;
@@ -62,12 +58,10 @@ export interface Decision {
   markets: MarketResult[];
 }
 
-const HEADLINE_KEYS = new Set(["conversion_rate", "revenue_per_visitor"]);
+/** Highest rate first. */
+const byRateDesc = (a: GoalCell, b: GoalCell) => (b.value ?? -Infinity) - (a.value ?? -Infinity);
 
-/** Highest conversion rate first. */
-const byRateDesc = (a: ComparisonCell, b: ComparisonCell) => (b.value ?? -Infinity) - (a.value ?? -Infinity);
-
-function pickChallenger(cells: ComparisonCell[]): { status: DecisionStatus; cell: ComparisonCell } | null {
+function pickChallenger(cells: GoalCell[]): { status: DecisionStatus; cell: GoalCell } | null {
   const challengers = cells.filter((c) => !c.isBaseline && c.value !== null);
   if (!challengers.length) return null;
   const winners = challengers.filter((c) => c.significance?.significant && (c.lift ?? 0) > 0).sort(byRateDesc);
@@ -93,9 +87,11 @@ export function buildDecision(
   defs: MetricDefinition[],
   labelOf: (k: string) => string,
 ): Decision | null {
-  const crRow = comparison.rows.find((r) => r.def.key === "conversion_rate");
-  if (!crRow || !segments.length) return null;
-  const pick = pickChallenger(crRow.cells);
+  const goal = CONVERSION;
+  if (!segments.length) return null;
+  const variants = comparison.rows[0]?.cells.map((c) => c.variant) ?? [];
+  const cells = goalCells(index, testId, variants, segments, baseline, goal, defs, labelOf);
+  const pick = pickChallenger(cells);
   if (!pick) return null;
   const challenger = pick.cell.variant;
 
@@ -130,8 +126,10 @@ export function buildDecision(
   }
 
   // Side effects: every other rate or average (new metrics in the data appear here too).
+  // Revenue per visitor has its own card; the judged metric is the headline.
+  const headlineKeys = new Set([goal.key, "revenue_per_visitor"]);
   const sideEffects: SideEffect[] = comparison.rows
-    .filter((r) => !r.isVolume && !HEADLINE_KEYS.has(r.def.key) && r.cells.some((c) => c.value !== null))
+    .filter((r) => !r.isVolume && !headlineKeys.has(r.def.key) && r.cells.some((c) => c.value !== null))
     .map((r) => {
       const ref = r.cells.find((c) => c.variant === baseline)?.value ?? null;
       const chal = r.cells.find((c) => c.variant === challenger);
@@ -139,28 +137,23 @@ export function buildDecision(
       return { def: r.def, reference: ref, challenger: chal?.value ?? null, lift, direction: directionOf(lift, r.def.higherIsBetter) };
     });
 
-  // Markets: conversion rate and a significance test in each one.
-  const purchasesDef = def("purchases");
+  // Markets: the goal's rate and a significance test in each one.
   const markets = [...new Set(segments.map((s) => parseSegmentId(s).market))].map((market): MarketResult => {
     const segs = segments.filter((s) => parseSegmentId(s).market === market);
-    const reference = value(baseline, crRow.def, segs);
-    const chal = value(challenger, crRow.def, segs);
-    const lift = relativeLift(chal, reference);
-    const n1 = value(baseline, sessionsDef, segs);
-    const x1 = value(baseline, purchasesDef, segs);
-    const n2 = value(challenger, sessionsDef, segs);
-    const x2 = value(challenger, purchasesDef, segs);
-    const test = n1 && n2 && x1 !== null && x2 !== null ? twoProportionZTest(x1, n1, x2, n2) : null;
+    const [ref, chal] = goalCells(index, testId, [baseline, challenger], segs, baseline, goal, defs, labelOf);
+    const lift = chal.lift;
+    const test = chal.significance;
     const outcome: MarketResult["outcome"] =
       lift === null ? "unknown" : test?.significant ? (lift > 0 ? "better" : "worse") : "unclear";
-    return { market, reference, challenger: chal, lift, pValue: test?.pValue ?? null, outcome };
+    return { market, reference: ref.value, challenger: chal.value, lift, pValue: test?.pValue ?? null, outcome };
   });
 
   return {
     status: pick.status,
+    goal,
     challenger,
     reference: baseline,
-    conversionLift: pick.cell.lift,
+    lift: pick.cell.lift,
     interval: pick.cell.interval ?? null,
     pValue: pick.cell.significance?.pValue ?? null,
     revenue,
