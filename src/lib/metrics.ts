@@ -103,7 +103,7 @@ export const GROUP_LABELS: Record<MetricGroup, string> = {
   Funnel: "Funnel",
   Revenue: "Revenue",
   "Retention & upsell": "Retention and upsell",
-  Additional: "Other metrics in the data",
+  Additional: "Additional metrics",
   Supporting: "Inputs to calculated metrics",
 };
 
@@ -186,7 +186,6 @@ export function buildMetricDefinitions(rows: DataRow[]): MetricDefinition[] {
         group: "Additional",
         aggregation: override ?? defaultAggregation(row.valueFormat),
         higherIsBetter: row.higherIsBetter ?? !LOWER_IS_BETTER_HINT.test(key),
-        description: row.notes || undefined,
         required: false,
         discovered: true,
       });

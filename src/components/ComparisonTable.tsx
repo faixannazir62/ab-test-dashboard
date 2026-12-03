@@ -70,10 +70,7 @@ function MetricRow({ row, sessionsByVariant, labelOf }: { row: ComparisonRow; se
   return (
     <tr className="border-b border-line last:border-0">
       <th scope="row" className="sticky left-0 z-10 bg-surface px-5 py-4 text-left align-top font-normal">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-ink">{def.label}</span>
-          {def.discovered && <Badge>Added from data</Badge>}
-        </span>
+        <span className="block font-semibold text-ink">{def.label}</span>
         {def.description && <span className="mt-1 block text-xs text-muted">{def.description}</span>}
         <span className="mt-1 block text-xs text-muted">
           {describeAggregation(def.aggregation, labelOf)}.{!def.higherIsBetter && " Lower is better."}
