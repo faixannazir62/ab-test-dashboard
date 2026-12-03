@@ -45,7 +45,6 @@ export function VerdictHero({ test, baseline, comparison, marketLabel }: Props) 
   const cr = comparison.rows.find((r) => r.def.key === "conversion_rate");
   const challengers = (cr?.cells ?? []).filter((c) => !c.isBaseline);
   const { srm } = comparison;
-  const isExample = /example/i.test(test.datasetLabel);
 
   const v = !cr
     ? { headline: "No conversion rate in this data.", detail: "Add sessions and purchases for each variant to get a winner and a significance test." }
@@ -70,11 +69,6 @@ export function VerdictHero({ test, baseline, comparison, marketLabel }: Props) 
             <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, ${formatP(srm.pValue)}`}>
               {srm.mismatch ? "Traffic split is uneven, check the setup" : "Traffic split is even"}
             </Badge>
-          </li>
-        )}
-        {isExample && (
-          <li>
-            <Badge tone="warn" title={test.datasetLabel}>Example data, not real customers</Badge>
           </li>
         )}
       </ul>
