@@ -14,11 +14,14 @@ export function Panel({ children, className, labelledBy }: { children: ReactNode
   );
 }
 
-export function PanelHeader({ id, title, subtitle, actions }: { id?: string; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PanelHeader({ id, title, subtitle, actions, info }: { id?: string; title: string; subtitle?: ReactNode; actions?: ReactNode; info?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
       <div className="min-w-0">
-        <h2 id={id} className="text-lg font-semibold text-ink">{title}</h2>
+        <div className="flex items-center gap-1.5">
+          <h2 id={id} className="text-lg font-semibold text-ink">{title}</h2>
+          {info}
+        </div>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions}

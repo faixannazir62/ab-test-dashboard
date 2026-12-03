@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Decision, MarketResult, SideEffect } from "@/lib/decision";
 import { formatLift, formatP, formatValue } from "@/lib/format";
+import { TipLine, Tooltip } from "./Tooltip";
 import { Badge, cx, LiftBadge, Panel, PanelHeader } from "./ui";
 
 /**
@@ -95,6 +96,19 @@ function SummaryBody({ decision }: { decision: Decision }) {
             id="side-effects-title"
             title={decision.status === "keep" ? `If you switched to ${chal}` : `Side effects of ${chal}`}
             subtitle={`Other rates and averages compared with ${ref}.`}
+            info={
+              <Tooltip
+                label="How side effects are judged"
+                content={
+                  <>
+                    <TipLine label="Better">the metric moved the good way for it (e.g. refund rate going down).</TipLine>
+                    <TipLine label="Watch">it moved the bad way. Check it before rolling out.</TipLine>
+                    <TipLine label="No change">the difference is under 0.01%.</TipLine>
+                    <TipLine label="Note">these have no significance test, because the file has no per-order data for them.</TipLine>
+                  </>
+                }
+              />
+            }
           />
           <SideEffects items={decision.sideEffects} />
           {decision.sideEffects.length > 0 && (
@@ -102,7 +116,23 @@ function SummaryBody({ decision }: { decision: Decision }) {
           )}
         </Panel>
         <Panel labelledBy="markets-title">
-          <PanelHeader id="markets-title" title="Market by market" subtitle={`Conversion rate of ${chal} compared with ${ref} in each market.`} />
+          <PanelHeader
+            id="markets-title"
+            title="Market by market"
+            subtitle={`Conversion rate of ${chal} compared with ${ref} in each market.`}
+            info={
+              <Tooltip
+                label="How market results are judged"
+                content={
+                  <>
+                    <TipLine label="Change">green when {chal} converts higher than {ref} in that market, red when lower.</TipLine>
+                    <TipLine label="Better / Worse">the gap is significant in that market alone (two-proportion z-test, p &lt; 0.05).</TipLine>
+                    <TipLine label="Could be chance">the market doesn&apos;t have enough visitors to prove the gap yet.</TipLine>
+                  </>
+                }
+              />
+            }
+          />
           <Markets items={decision.markets} chal={chal} ref_={ref} />
         </Panel>
       </div>
@@ -114,11 +144,23 @@ function SummaryBody({ decision }: { decision: Decision }) {
 /* KPI cards                                                           */
 /* ------------------------------------------------------------------ */
 
-function Card({ title, value, sub, tone, icon }: { title: string; value: string; sub: ReactNode; tone: Tone; icon: ReactNode }) {
+function Card({ title, value, sub, tone, icon, info }: { title: string; value: string; sub: ReactNode; tone: Tone; icon: ReactNode; info: ReactNode }) {
+  const cut = title.lastIndexOf(" ") + 1;
+  const head = title.slice(0, cut);
+  const last = title.slice(cut);
   return (
     <article className="flex min-w-0 flex-col rounded-xl border border-line bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 truncate pt-0.5 text-sm font-medium text-muted" title={title}>{title}</h3>
+        <h3 className="min-w-0 pt-0.5 text-sm font-medium text-muted">
+          {head}
+          {/* The last word and the (i) wrap together, so the icon never sits alone on a line. */}
+          <span className="whitespace-nowrap">
+            {last}
+            <span className="ml-1 inline-block align-[-0.3em]">
+              <Tooltip label={`How “${title}” works`} content={info} />
+            </span>
+          </span>
+        </h3>
         <span aria-hidden="true" className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-lg", TILE[tone])}>
           <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             {icon}
@@ -140,12 +182,28 @@ const ICONS = {
   globe: <><circle cx="10" cy="10" r="7.25" /><path d="M2.75 10h14.5M10 2.75c2 2 2.9 4.5 2.9 7.25S12 15.25 10 17.25C8 15.25 7.1 12.75 7.1 10S8 4.75 10 2.75z" /></>,
 };
 
+const COLOURS = (lines: string) => <TipLine label="Colours">{lines}</TipLine>;
+
+function recommendationInfo(d: Decision) {
+  return (
+    <>
+      <TipLine label="How it's decided">each variant&apos;s conversion rate is tested against {d.reference} with a two-proportion z-test at 95% confidence.</TipLine>
+      <TipLine label="Ship">a variant converts significantly better (the best one is named).</TipLine>
+      <TipLine label={`Keep ${d.reference}`}>every variant converts significantly worse.</TipLine>
+      <TipLine label="Keep testing">the differences could still be chance.</TipLine>
+      {COLOURS("green = ship, grey = keep the baseline, amber = keep testing.")}
+    </>
+  );
+}
+
 function RecommendationCard({ decision: d }: { decision: Decision }) {
   const lift = d.conversionLift;
+  const info = recommendationInfo(d);
   if (d.status === "ship")
     return (
       <Card
         title="Recommendation"
+        info={info}
         value={`Ship ${d.challenger}`}
         tone="good"
         icon={ICONS.check}
@@ -156,6 +214,7 @@ function RecommendationCard({ decision: d }: { decision: Decision }) {
     return (
       <Card
         title="Recommendation"
+        info={info}
         value={`Keep ${d.reference}`}
         tone="neutral"
         icon={ICONS.shield}
@@ -165,6 +224,7 @@ function RecommendationCard({ decision: d }: { decision: Decision }) {
   return (
     <Card
       title="Recommendation"
+      info={info}
       value="Keep testing"
       tone="warn"
       icon={ICONS.clock}
@@ -179,10 +239,24 @@ function RecommendationCard({ decision: d }: { decision: Decision }) {
 
 function RevenueCard({ decision: d }: { decision: Decision }) {
   const r = d.revenue;
-  if (!r) return <Card title="Revenue change per 30 days" value="—" tone="neutral" icon={ICONS.dollar} sub="Needs revenue and sessions in the data." />;
+  const info = (
+    <>
+      <TipLine label="Formula">(revenue per visitor of {d.challenger} − revenue per visitor of {d.reference}) × all visitors in the selected markets.</TipLine>
+      {r && (
+        <TipLine label="Here">
+          ({formatValue(r.challengerRpv, "currency_usd")} − {formatValue(r.referenceRpv, "currency_usd")}) × {count.format(r.sessions)} = {signedMoney(r.duringTest)} over {r.days} days,
+          then ÷ {r.days} × 30 = {signedMoney(r.per30Days)}.
+        </TipLine>
+      )}
+      <TipLine label="Note">an estimate. Revenue has no significance test, and it assumes traffic stays the same.</TipLine>
+      {COLOURS("green = more revenue, red = less.")}
+    </>
+  );
+  if (!r) return <Card title="Revenue change per 30 days" info={info} value="—" tone="neutral" icon={ICONS.dollar} sub="Needs revenue and sessions in the data." />;
   return (
     <Card
       title="Revenue change per 30 days"
+      info={info}
       value={signedMoney(r.per30Days)}
       tone={r.per30Days > 0 ? "good" : r.per30Days < 0 ? "bad" : "neutral"}
       icon={ICONS.dollar}
@@ -197,11 +271,19 @@ function RevenueCard({ decision: d }: { decision: Decision }) {
 
 function RangeCard({ decision: d }: { decision: Decision }) {
   const i = d.interval;
-  if (!i) return <Card title="Likely conversion change" value="—" tone="neutral" icon={ICONS.range} sub="Needs sessions and purchases in the data." />;
+  const info = (
+    <>
+      <TipLine label="What it is">the 95% confidence interval for the change in conversion rate of {d.challenger} vs {d.reference}. The real change is very likely inside this range.</TipLine>
+      <TipLine label="Formula">difference in conversion rates ± 1.96 × its standard error, divided by {d.reference}&apos;s rate.</TipLine>
+      {COLOURS("green = the whole range is above 0 (a real gain), red = all below 0 (a real loss), amber = it includes 0 (maybe no change).")}
+    </>
+  );
+  if (!i) return <Card title="Likely conversion change" info={info} value="—" tone="neutral" icon={ICONS.range} sub="Needs sessions and purchases in the data." />;
   const tone: Tone = i.low > 0 ? "good" : i.high < 0 ? "bad" : "warn";
   return (
     <Card
       title="Likely conversion change"
+      info={info}
       value={`${pct1(i.low)} to ${pct1(i.high)}`}
       tone={tone}
       icon={ICONS.range}
@@ -225,6 +307,13 @@ function MarketsCard({ decision: d }: { decision: Decision }) {
   return (
     <Card
       title="Markets ahead"
+      info={
+        <>
+          <TipLine label="What it counts">markets where {d.challenger}&apos;s conversion rate is higher than {d.reference}&apos;s.</TipLine>
+          <TipLine label="Significant">that market&apos;s own z-test gives p &lt; 0.05. Small markets often show &ldquo;could be chance&rdquo; even when they trend up.</TipLine>
+          {COLOURS("green = ahead in every market, amber = in some, red = in none.")}
+        </>
+      }
       value={known.length ? `${ahead} of ${known.length}` : "—"}
       tone={tone}
       icon={ICONS.globe}
