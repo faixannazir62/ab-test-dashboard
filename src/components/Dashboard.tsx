@@ -221,15 +221,22 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
   const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def) && r.cells.some((c) => c.value !== null)) ?? [];
 
   // ---- Actions ----
-  function changeTest(id: string) {
-    const next = tests.find((t) => t.id === id);
-    setTestId(id);
+  /** Market, baseline, variants and dates back to their defaults for a test. */
+  function resetFilters(t: TestSummary | undefined) {
     setMarket(ALL);
-    setBaseline(next?.variants[0] ?? "");
+    setBaseline(t?.variants[0] ?? "");
     setHidden([]);
     setRangePreset("all");
-    setCustom({ from: next?.periodStart ?? "", to: next?.periodEnd ?? "" });
+    setCustom({ from: t?.periodStart ?? "", to: t?.periodEnd ?? "" });
   }
+
+  function changeTest(id: string) {
+    setTestId(id);
+    resetFilters(tests.find((t) => t.id === id));
+  }
+
+  // "Clear filters" keeps the chosen test and resets everything else.
+  const filtersAreDefault = !!test && safeMarket === ALL && safeBaseline === test.variants[0] && variants.length === test.variants.length && safePreset === "all";
 
   if (!test || !comparison) return null; // the parent shows the empty state
 
@@ -237,7 +244,20 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
     <div className="@container space-y-10">
       {/* Filters: one row on wide screens, wrapping on smaller ones. */}
       <section aria-labelledby="filters-title" className="border-b border-line pb-6">
-        <h2 id="filters-title" className="mb-3 text-sm font-semibold text-ink">Filters</h2>
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <h2 id="filters-title" className="text-sm font-semibold text-ink">Filters</h2>
+          <button
+            type="button"
+            onClick={() => resetFilters(test)}
+            disabled={filtersAreDefault}
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-ink underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline disabled:opacity-60"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
+            </svg>
+            Clear filters
+          </button>
+        </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-4 @[68rem]:flex-nowrap">
           <div className="w-full min-w-0 sm:w-auto sm:min-w-[16rem] sm:flex-1">
             <FieldLabel id="test-label">Test</FieldLabel>
