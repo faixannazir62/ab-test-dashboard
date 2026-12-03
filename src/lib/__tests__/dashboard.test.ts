@@ -161,6 +161,12 @@ describe("lift and statistics", () => {
 });
 
 describe("formatting", () => {
+  it("writes p-values as readable text", async () => {
+    const { formatP } = await import("../format");
+    expect(formatP(0.0129)).toBe("p = 0.013");
+    expect(formatP(0.0004)).toBe("p < 0.001");
+  });
+
   it("formats by value_format", () => {
     expect(formatValue(33700, "integer")).toBe("33,700");
     expect(formatValue(49.318, "currency_usd")).toBe("$49.32");

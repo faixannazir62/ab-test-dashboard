@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { describeAggregation, GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
-import { formatDelta, formatPValue, formatValue } from "@/lib/format";
+import { formatDelta, formatP, formatValue } from "@/lib/format";
 import type { ComparisonRow } from "@/lib/view-model";
 import { Badge, cx, LiftBadge, Panel, PanelHeader } from "./ui";
 
@@ -102,7 +102,7 @@ function MetricRow({ row, sessionsByVariant, labelOf }: { row: ComparisonRow; se
             {share !== null && <p className="mt-1.5 text-xs text-muted">{formatValue(share, "rate")} of sessions</p>}
             {cell.significance && (
               <p className={cx("mt-1.5 text-xs font-medium", !cell.significance.significant ? "text-muted" : (cell.lift ?? 0) > 0 === def.higherIsBetter ? "text-good" : "text-bad")}>
-                {cell.significance.significant ? "Significant" : "Not significant"}, p = {formatPValue(cell.significance.pValue)}
+                {cell.significance.significant ? "Significant" : "Not significant"}, {formatP(cell.significance.pValue)}
               </p>
             )}
           </td>

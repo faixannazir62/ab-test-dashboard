@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { Decision, MarketResult, SideEffect } from "@/lib/decision";
-import { formatLift, formatPValue, formatValue } from "@/lib/format";
+import { formatLift, formatP, formatValue } from "@/lib/format";
 import { Badge, cx, LiftBadge, Panel, PanelHeader } from "./ui";
 
 /**
@@ -72,7 +72,7 @@ function Card({ title, value, sub, tone, icon }: { title: string; value: string;
           </svg>
         </span>
       </div>
-      <p className="-mt-1 break-words text-2xl font-semibold leading-tight tabular-nums text-ink" title={value}>{value}</p>
+      <p className="-mt-1 line-clamp-2 break-words text-2xl font-semibold leading-tight tabular-nums text-ink" title={value}>{value}</p>
       <p className="mt-2 text-xs text-muted">{sub}</p>
     </article>
   );
@@ -96,7 +96,7 @@ function RecommendationCard({ decision: d }: { decision: Decision }) {
         value={`Ship ${d.challenger}`}
         tone="good"
         icon={ICONS.check}
-        sub={<>Converts {formatLift(lift)} vs {d.reference}, significant at 95%{d.pValue !== null && ` (p = ${formatPValue(d.pValue)})`}.</>}
+        sub={<>Converts {formatLift(lift)} vs {d.reference}, significant at 95%{d.pValue !== null && ` (${formatP(d.pValue)})`}.</>}
       />
     );
   if (d.status === "keep")
@@ -248,7 +248,7 @@ function Markets({ items, chal, ref_ }: { items: MarketResult[]; chal: string; r
                 <td className={cx(td, "text-right tabular-nums")}>{formatValue(m.challenger, "rate")}</td>
                 <td className={cx(td, "text-right")}><LiftBadge lift={m.lift} higherIsBetter /></td>
                 <td className={cx(td, "text-right")}>
-                  <Badge tone={o.tone} title={m.pValue !== null ? `p = ${formatPValue(m.pValue)}` : undefined}>{o.label}</Badge>
+                  <Badge tone={o.tone} title={m.pValue !== null ? formatP(m.pValue) : undefined}>{o.label}</Badge>
                 </td>
               </tr>
             );

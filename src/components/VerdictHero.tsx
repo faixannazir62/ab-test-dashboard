@@ -1,5 +1,5 @@
 import { periodDays, type TestSummary } from "@/lib/analysis";
-import { formatDate, formatPValue } from "@/lib/format";
+import { formatDate, formatP } from "@/lib/format";
 import type { Comparison, ComparisonCell } from "@/lib/view-model";
 import { Badge } from "./ui";
 
@@ -67,7 +67,7 @@ export function VerdictHero({ test, baseline, comparison, marketLabel }: Props) 
         <li>{marketLabel}</li>
         {srm && (
           <li>
-            <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, p = ${formatPValue(srm.pValue)}`}>
+            <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, ${formatP(srm.pValue)}`}>
               {srm.mismatch ? "Traffic split is uneven, check the setup" : "Traffic split is even"}
             </Badge>
           </li>
