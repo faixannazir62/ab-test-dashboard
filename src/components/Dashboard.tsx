@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { segmentsFor } from "@/lib/analysis";
 import { GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import type { MetricGroup } from "@/lib/types";
-import { buildComparison } from "@/lib/view-model";
+import { buildComparison, metricsWithData } from "@/lib/view-model";
 import { buildDecision } from "@/lib/decision";
 import { ComparisonTable } from "./ComparisonTable";
 import { useData } from "./DataProvider";
@@ -113,26 +113,33 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     window.history.replaceState(null, "", `?${params.toString()}`);
   }, [test, safeMarket, safeBaseline, metricSet]);
 
+  // Only metrics this test actually reports (a file can mix tests with different metrics).
+  const testDefs = useMemo(
+    () => (test ? metricsWithData(index, test.id, test.variants, test.segments.map((s) => s.id), defs, labelOf) : []),
+    [index, test, defs, labelOf],
+  );
+
   const visibleDefs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return defs.filter((d) => {
+    return testDefs.filter((d) => {
       if (metricSet === "required" && !d.required) return false;
       if (metricSet !== "all" && metricSet !== "required" && d.group !== metricSet) return false;
       return !q || d.label.toLowerCase().includes(q) || d.key.includes(q);
     });
-  }, [defs, metricSet, search]);
+  }, [testDefs, metricSet, search]);
 
   const comparison = useMemo(
-    () => (test ? buildComparison(index, test.id, segments, variants, safeBaseline, defs, labelOf) : null),
+    () => (test ? buildComparison(index, test.id, segments, variants, safeBaseline, testDefs, labelOf) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- arrays are derived from the keys below
-    [index, test?.id, segments.join(), variants.join(), safeBaseline, defs, labelOf],
+    [index, test?.id, segments.join(), variants.join(), safeBaseline, testDefs, labelOf],
   );
   const decision = useMemo(
-    () => (test && comparison ? buildDecision(index, test.id, test.variants, segments, comparison, safeBaseline, defs, labelOf) : null),
+    () => (test && comparison ? buildDecision(index, test.id, test.variants, segments, comparison, safeBaseline, testDefs, labelOf) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- segments are derived from the keys below
-    [index, test, comparison, safeBaseline, defs, labelOf],
+    [index, test, comparison, safeBaseline, testDefs, labelOf],
   );
-  const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def)) ?? [];
+  // Also skip a metric the selected markets have no values for.
+  const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def) && r.cells.some((c) => c.value !== null)) ?? [];
 
   // ---- Actions ----
   function changeTest(id: string) {
@@ -230,9 +237,9 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
               value={metricSet}
               onChange={setMetricSet}
               options={[
-                { value: "all", label: `All metrics (${defs.length})` },
+                { value: "all", label: `All metrics (${testDefs.length})` },
                 { value: "required", label: "The 8 core metrics" },
-                ...GROUP_ORDER.filter((g) => defs.some((d) => d.group === g)).map((g) => ({ value: g as MetricSet, label: GROUP_LABELS[g] })),
+                ...GROUP_ORDER.filter((g) => testDefs.some((d) => d.group === g)).map((g) => ({ value: g as MetricSet, label: GROUP_LABELS[g] })),
               ]}
             />
           </div>
@@ -267,7 +274,7 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         segments={test.segments}
         variants={variants}
         baseline={safeBaseline}
-        defs={defs}
+        defs={testDefs}
         metricKey={breakdownMetric}
         onMetricChange={setBreakdownMetric}
         labelOf={labelOf}

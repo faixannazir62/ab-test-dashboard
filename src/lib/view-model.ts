@@ -95,3 +95,19 @@ export function buildComparison(
 
   return { rows, srm, sessionsByVariant };
 }
+
+/**
+ * The metrics that have at least one value in this test (any variant, any of
+ * the given segments). A file can hold metrics that only some tests report;
+ * the others shouldn't show rows of dashes for them.
+ */
+export function metricsWithData(
+  index: DataIndex,
+  testId: string,
+  variants: string[],
+  segments: string[],
+  defs: MetricDefinition[],
+  labelOf: (k: string) => string,
+): MetricDefinition[] {
+  return defs.filter((def) => variants.some((v) => computeMetric(index, testId, v, segments, def, labelOf).value !== null));
+}

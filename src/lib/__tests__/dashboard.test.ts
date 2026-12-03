@@ -434,6 +434,28 @@ describe("decision summary", () => {
   });
 });
 
+describe("metrics only some tests report", () => {
+  it("are offered only for the tests that have values for them", async () => {
+    const { metricsWithData } = await import("../view-model");
+    const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
+    const r = (t: string, v: string, m: string, val: number, f = "integer") => `${t},${t},${v},US,2026-01-01,2026-01-07,${m},${val},${f}`;
+    const p = parseAbCsv(
+      [H, r("A", "C", "sessions", 1000), r("A", "V", "sessions", 990), r("A", "C", "chargeback_rate", 0.006, "rate"), r("A", "V", "chargeback_rate", 0.005, "rate"),
+        r("B", "C", "sessions", 800), r("B", "V", "sessions", 810)].join("\n"),
+    );
+    const d = buildMetricDefinitions(p.rows);
+    const idx = buildIndex(p.rows);
+    const keysFor = (id: string) => {
+      const t = listTests(p.rows).find((x) => x.id === id)!;
+      return metricsWithData(idx, id, t.variants, t.segments.map((s) => s.id), d, humanize).map((x) => x.key);
+    };
+    expect(d.map((x) => x.key)).toContain("chargeback_rate"); // the file has it…
+    expect(keysFor("A")).toContain("chargeback_rate"); // …test A reports it…
+    expect(keysFor("B")).not.toContain("chargeback_rate"); // …test B doesn't, so no row of dashes
+    expect(keysFor("B")).toContain("sessions");
+  });
+});
+
 describe("built-in ratios from their inputs only", () => {
   it("adds conversion rate, AOV and revenue per visitor when the file has only counts", () => {
     const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";

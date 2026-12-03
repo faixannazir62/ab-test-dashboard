@@ -131,7 +131,7 @@ export function buildDecision(
 
   // Side effects: every other rate or average (new metrics in the data appear here too).
   const sideEffects: SideEffect[] = comparison.rows
-    .filter((r) => !r.isVolume && !HEADLINE_KEYS.has(r.def.key))
+    .filter((r) => !r.isVolume && !HEADLINE_KEYS.has(r.def.key) && r.cells.some((c) => c.value !== null))
     .map((r) => {
       const ref = r.cells.find((c) => c.variant === baseline)?.value ?? null;
       const chal = r.cells.find((c) => c.variant === challenger);
