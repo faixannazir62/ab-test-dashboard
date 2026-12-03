@@ -506,3 +506,80 @@ describe("verdict (judged on conversion rate)", () => {
     expect(v.detail).toBe("Each difference is statistically significant at 95% confidence.");
   });
 });
+
+describe("date filter (whole reporting periods only)", () => {
+  const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
+  /** One row per variant per period: sessions and purchases. */
+  const build = (periods: Array<[string, string]>) => {
+    const lines = [H];
+    periods.forEach(([a, b], i) => {
+      for (const v of ["Control", "B"]) {
+        lines.push(`T,T,${v},US,${a},${b},sessions,${1000 + i},integer`, `T,T,${v},US,${a},${b},purchases,${40 + i + (v === "B" ? 5 : 0)},integer`);
+      }
+    });
+    const p = parseAbCsv(lines.join("\n"));
+    return { rows: p.rows, test: listTests(p.rows)[0] };
+  };
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const days = (start: string, n: number, len: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = new Date(`${start}T00:00:00Z`);
+      a.setUTCDate(a.getUTCDate() + i * len);
+      const b = new Date(a);
+      b.setUTCDate(b.getUTCDate() + len - 1);
+      return [iso(a), iso(b)] as [string, string];
+    });
+
+  it("is hidden for the sample data, which has one period per test", async () => {
+    const { hasSeveralPeriods } = await import("../date-range");
+    for (const t of tests) expect(hasSeveralPeriods(t)).toBe(false);
+  });
+
+  it("daily data for 90 days offers every preset, ending on the last date", async () => {
+    const { availablePresets, coveredRange, presetRange, rangeDays } = await import("../date-range");
+    const { test } = build(days("2026-01-01", 90, 1));
+    expect(availablePresets(test)).toEqual(["7d", "14d", "21d", "30d"]);
+    const c = coveredRange(test, presetRange("7d", { from: test.periodStart, to: test.periodEnd }))!;
+    expect(c).toEqual({ from: "2026-03-25", to: "2026-03-31" });
+    expect(rangeDays(c)).toBe(7);
+  });
+
+  it("weekly data snaps to whole weeks: 30 days covers the last 4 weeks", async () => {
+    const { availablePresets, coveredRange, presetRange, rangeDays } = await import("../date-range");
+    const { test } = build(days("2026-01-05", 12, 7)); // 12 weeks
+    expect(availablePresets(test)).toEqual(["7d", "14d", "21d", "30d"]);
+    const c = coveredRange(test, presetRange("30d", { from: test.periodStart, to: test.periodEnd }))!;
+    expect(rangeDays(c)).toBe(28);
+    expect(c.to).toBe(test.periodEnd);
+  });
+
+  it("presets as long as the data are not offered (a 21-day file shows 7 and 14 only)", async () => {
+    const { availablePresets } = await import("../date-range");
+    const { test } = build(days("2026-01-01", 3, 7));
+    expect(availablePresets(test)).toEqual(["7d", "14d"]);
+  });
+
+  it("monthly data offers no day presets (no whole month fits), only All dates and a custom range of whole months", async () => {
+    const { availablePresets, coveredRange } = await import("../date-range");
+    const { test } = build([["2026-01-01", "2026-01-31"], ["2026-02-01", "2026-02-28"], ["2026-03-01", "2026-03-31"]]);
+    expect(availablePresets(test)).toEqual([]);
+    expect(coveredRange(test, { from: "2026-02-01", to: "2026-03-31" })).toEqual({ from: "2026-02-01", to: "2026-03-31" });
+  });
+
+  it("a range only combines the periods inside it, and the numbers follow", async () => {
+    const { coveredRange, segmentsInRange } = await import("../date-range");
+    const { rows, test } = build(days("2026-01-05", 4, 7));
+    const idx = buildIndex(rows);
+    const d = buildMetricDefinitions(rows);
+    const r = { from: "2026-01-12", to: "2026-01-25" }; // weeks 2 and 3
+    expect(coveredRange(test, r)).toEqual(r);
+    const ids = segmentsInRange(test, r).map((s) => s.id);
+    expect(ids).toHaveLength(2);
+    const sessions = computeMetric(idx, "T", "Control", ids, d.find((x) => x.key === "sessions")!, humanize).value;
+    expect(sessions).toBe(1001 + 1002);
+    const cr = computeMetric(idx, "T", "B", ids, d.find((x) => x.key === "conversion_rate")!, humanize).value;
+    expect(cr).toBeCloseTo((46 + 47) / (1001 + 1002), 12);
+    // Dates that split a week leave that week out.
+    expect(coveredRange(test, { from: "2026-01-14", to: "2026-01-25" })).toEqual({ from: "2026-01-19", to: "2026-01-25" });
+  });
+});

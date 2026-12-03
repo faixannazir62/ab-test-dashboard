@@ -13,7 +13,7 @@ npm run build && npm start
 ```
 
 ## Features
-- **Sample data on first visit, your data in a popup:** the first visit shows the fictional sample data from the brief straight away. The **Upload CSV** button in the filter row opens the *Add your test data* popup to upload your own CSV (add to or replace the current data), see the data checks, switch back to the sample or clear the data. The last data used is remembered in that browser (`localStorage`, re-validated on every load), so a reload keeps the results; nothing is sent to a server. Clearing is remembered too, so a reload stays empty until you add data.
+- **Sample data on first visit, your data in a popup:** the first visit shows the fictional sample data from the brief straight away. The **Upload CSV** button in the page header opens the *Add your test data* popup to upload your own CSV (add to or replace the current data), see the data checks, switch back to the sample or clear the data. The last data used is remembered in that browser (`localStorage`, re-validated on every load), so a reload keeps the results; nothing is sent to a server. Clearing is remembered too, so a reload stays empty until you add data.
 - **Side-by-side variants** for all required metrics: sessions, add to cart, checkout started, conversion rate, AOV, revenue per visitor, upsell take rate, subscription rate (plus purchases/revenue as supporting inputs).
 - **Filters:** test, market (All / per market), baseline variant, variant visibility, metric group, metric search. Filters are kept in the URL so a view can be shared.
 - **Lift vs baseline** (relative % and absolute difference), best variant highlighted, lower-is-better metrics handled (e.g. refund rate).
@@ -37,7 +37,9 @@ npm run build && npm start
 Rates are never summed or simply averaged. For a single market the values match the CSV exactly.
 
 ## Reporting periods
-Each test is treated as one-time data covering its `period_start` to `period_end`. If a file has several periods for a test (for example one row per week), they are combined with the same rules as markets. True duplicates (same period) are rejected and overlapping periods are flagged, because combining them would double-count days.
+Each test covers its `period_start` to `period_end`. If a file has several periods for a test (for example one row per day, week or month), they are combined with the same rules as markets. True duplicates (same period) are rejected and overlapping periods are flagged, because combining them would double-count days.
+
+**Dates filter** (right end of the Filters row): always shown. A test with only one period (like each sample test) can't be split, so only **All dates** works there; the other options are greyed out with the reason. Options: **All dates** (default), **Last 7 / 14 / 21 / 30 days** and a **Custom range** calendar. Presets count back from the last date in the data, and a preset is offered only when the data is longer than it. A range only includes whole periods that lie inside it, so a week or month is never split: with weekly rows "Last 30 days" covers the last 4 weeks (the dates shown say so), and monthly rows offer All dates plus custom ranges of whole months. A range must cover at least 7 days. Anything under 14 days (including a file with only one week of data) is marked "Short range: treat this as an early read. Decide on 2+ weeks." Every section follows the range: verdict, cards, table and market breakdown. The range is kept in the URL (`?range=14d`, or `?range=custom&from=…&to=…`).
 
 ## Scalability: adding metrics without a rebuild
 The data is long-format (one row per test/variant/market/metric). Uploaded CSVs are read in the browser and the sample data is **read at request time**, not at build time.

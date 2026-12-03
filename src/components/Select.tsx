@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cx } from "./ui";
 
 export interface SelectOption<T extends string> {
@@ -41,6 +41,9 @@ export function Select<T extends string>(props: Props<T>) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Open toward the left when the menu would run past the right edge of the screen.
+  const [alignRight, setAlignRight] = useState(false);
 
   const selected: T[] = props.multiple ? props.value : props.value === null ? [] : [props.value];
   const enabled = options.filter((o) => !o.disabled).map((o) => o.value);
@@ -54,6 +57,13 @@ export function Select<T extends string>(props: Props<T>) {
     document.addEventListener("mousedown", onPointer);
     listRef.current?.focus();
     return () => document.removeEventListener("mousedown", onPointer);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return setAlignRight(false);
+    const trigger = rootRef.current?.getBoundingClientRect();
+    const menu = menuRef.current?.getBoundingClientRect();
+    if (trigger && menu) setAlignRight(trigger.left + menu.width > window.innerWidth - 16 && trigger.right - menu.width >= 16);
   }, [open]);
 
   function openMenu() {
@@ -133,8 +143,10 @@ export function Select<T extends string>(props: Props<T>) {
 
       {open && (
         <div
+          ref={menuRef}
           className={cx(
-            "absolute left-0 top-full z-30 mt-2 w-max min-w-full max-w-[min(calc(100vw-2rem),30rem)] rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgba(20,48,42,0.14)]",
+            "absolute top-full z-30 mt-2 w-max min-w-full max-w-[min(calc(100vw-2rem),30rem)] rounded-xl border border-line bg-surface py-1.5 shadow-[0_12px_32px_rgba(20,48,42,0.14)]",
+            alignRight ? "right-0" : "left-0",
             menuClassName,
           )}
         >

@@ -1,13 +1,27 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { segmentsFor } from "@/lib/analysis";
+import type { TestSummary } from "@/lib/analysis";
+import {
+  availablePresets,
+  coveredRange,
+  hasSeveralPeriods,
+  isIsoDate,
+  isRangePreset,
+  presetRange,
+  rangeDays,
+  segmentsInRange,
+  SHORT_DAYS,
+  type DateRange,
+  type RangePreset,
+} from "@/lib/date-range";
 import { GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import type { MetricGroup } from "@/lib/types";
 import { buildComparison, metricsWithData } from "@/lib/view-model";
 import { buildDecision } from "@/lib/decision";
 import { buildVerdict, CONVERSION, goalCells } from "@/lib/goals";
 import { ComparisonTable } from "./ComparisonTable";
+import { DateRangePicker } from "./DateRangePicker";
 import { useData } from "./DataProvider";
 import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
@@ -20,6 +34,9 @@ export interface InitialFilters {
   market?: string;
   baseline?: string;
   metrics?: string;
+  range?: string;
+  from?: string;
+  to?: string;
 }
 
 type MetricSet = "all" | "required" | MetricGroup;
@@ -27,7 +44,7 @@ const ALL = "ALL";
 
 /**
  * A first visit shows the sample data. If the visitor clears it, the data popup
- * opens; otherwise it's one click away in the filters.
+ * opens; otherwise it's one click away in the header.
  */
 export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }) {
   const { ready, tests } = useData();
@@ -41,34 +58,68 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
 
   const dialog = <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />;
 
-  if (!ready) {
-    return <p className="py-16 text-center text-sm text-muted" aria-live="polite">Loading your data…</p>;
-  }
-
-  if (empty) {
-    return (
-      <>
-        <section aria-labelledby="no-data" className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
-          <h2 id="no-data" className="text-lg font-semibold text-ink">No test data yet</h2>
-          <p className="mx-auto mt-1 max-w-prose text-sm text-muted">Upload a CSV of your A/B test results, or try the sample data, to compare variants side by side.</p>
-          <button type="button" onClick={() => setUploadOpen(true)} className="mt-5 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
-            Upload CSV
-          </button>
-        </section>
-        {dialog}
-      </>
-    );
-  }
+  const content = !ready ? (
+    <p className="py-16 text-center text-sm text-muted" aria-live="polite">Loading your data…</p>
+  ) : empty ? (
+    <section aria-labelledby="no-data" className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
+      <h2 id="no-data" className="text-lg font-semibold text-ink">No test data yet</h2>
+      <p className="mx-auto mt-1 max-w-prose text-sm text-muted">Upload a CSV of your A/B test results, or try the sample data, to compare variants side by side.</p>
+      <button type="button" onClick={() => setUploadOpen(true)} className="mt-5 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
+        Upload CSV
+      </button>
+    </section>
+  ) : (
+    <Results initialFilters={initialFilters} />
+  );
 
   return (
     <>
-      <Results initialFilters={initialFilters} onOpenUpload={() => setUploadOpen(true)} />
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-2.5 px-4 sm:px-6">
+          <Logo />
+          <h1 className="text-base font-semibold text-ink">A/B test results</h1>
+          {ready && (
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="ml-auto inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10 13V3.5M6.25 7.25L10 3.5l3.75 3.75" />
+                <path d="M3.5 12.5v2.75c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25V12.5" />
+              </svg>
+              Upload CSV
+            </button>
+          )}
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">{content}</main>
       {dialog}
     </>
   );
 }
 
-function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilters; onOpenUpload: () => void }) {
+/** Two bars side by side: a control and a variant being compared. */
+function Logo() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 32 32" className="h-8 w-8 shrink-0">
+      <rect width="32" height="32" rx="8" className="fill-ink" />
+      <rect x="9" y="13" width="5.5" height="11" rx="1.5" fill="#ffffff" fillOpacity="0.55" />
+      <rect x="17.5" y="8" width="5.5" height="16" rx="1.5" fill="#ffffff" />
+    </svg>
+  );
+}
+
+/** The URL's range if valid for this test, else "All dates". */
+function initialRange(f: InitialFilters, test: TestSummary | undefined): { preset: RangePreset; from: string; to: string } {
+  const all = { preset: "all" as RangePreset, from: test?.periodStart ?? "", to: test?.periodEnd ?? "" };
+  if (!test || !hasSeveralPeriods(test)) return all;
+  if (f.range === "custom" && isIsoDate(f.from) && isIsoDate(f.to) && f.from <= f.to) return { preset: "custom", from: f.from, to: f.to };
+  if (isRangePreset(f.range) && f.range !== "custom" && (f.range === "all" || availablePresets(test).includes(f.range))) return { ...all, preset: f.range };
+  return all;
+}
+
+function Results({ initialFilters }: { initialFilters: InitialFilters }) {
   const { tests, defs, index, labelOf } = useData();
 
   // ---- Filter state (seeded from the URL, validated against the data) ----
@@ -86,6 +137,9 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     const m = initialFilters.metrics;
     return m === "required" || (GROUP_ORDER as string[]).includes(m ?? "") ? (m as MetricSet) : "all";
   });
+  const [range0] = useState(() => initialRange(initialFilters, test));
+  const [rangePreset, setRangePreset] = useState<RangePreset>(range0.preset);
+  const [custom, setCustom] = useState<DateRange>({ from: range0.from, to: range0.to });
   const [search, setSearch] = useState("");
   const [breakdownMetric, setBreakdownMetric] = useState("conversion_rate");
 
@@ -99,8 +153,20 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
   const marketLabel =
     safeMarket !== ALL ? `${safeMarket} only` : allMarkets.length <= 6 ? `All markets: ${allMarkets.join(", ")}` : `All ${allMarkets.length} markets`;
 
-  // All of the test's reporting periods are combined.
-  const segments = test ? segmentsFor(test, selectedMarkets) : [];
+  // ---- Dates: only whole reporting periods inside the range are combined ----
+  // A test with one reporting period can't be split into shorter ranges: the filter shows, but only "All dates" works.
+  const showDates = !!test && hasSeveralPeriods(test);
+  const bounds: DateRange = { from: test?.periodStart ?? "", to: test?.periodEnd ?? "" };
+  const presets = test ? availablePresets(test) : [];
+  const safePreset: RangePreset = !showDates ? "all" : rangePreset === "custom" || rangePreset === "all" || presets.includes(rangePreset) ? rangePreset : "all";
+  const wanted = safePreset === "custom" ? custom : presetRange(safePreset, bounds);
+  // Fall back to every date if the range holds no whole period (e.g. an old link).
+  const covered = (test && coveredRange(test, wanted)) ?? bounds;
+  const rangeSegments = test ? segmentsInRange(test, covered) : [];
+  const segments = rangeSegments.filter((s) => selectedMarkets.includes(s.market)).map((s) => s.id);
+  const coveredDays = covered.from ? rangeDays(covered) : 0;
+  // Under 2 weeks (a short range, or a file with only a week of data): flag it as an early read.
+  const shortRange = coveredDays > 0 && coveredDays < SHORT_DAYS;
 
   // Only metrics this test actually reports (a file can mix tests with different metrics).
   const testDefs = useMemo(
@@ -116,8 +182,13 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     if (safeMarket !== ALL) params.set("market", safeMarket);
     if (safeBaseline !== test.variants[0]) params.set("baseline", safeBaseline);
     if (metricSet !== "all") params.set("metrics", metricSet);
+    if (safePreset !== "all") params.set("range", safePreset);
+    if (safePreset === "custom") {
+      params.set("from", custom.from);
+      params.set("to", custom.to);
+    }
     window.history.replaceState(null, "", `?${params.toString()}`);
-  }, [test, safeMarket, safeBaseline, metricSet]);
+  }, [test, safeMarket, safeBaseline, metricSet, safePreset, custom]);
 
   const visibleDefs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -156,6 +227,8 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
     setMarket(ALL);
     setBaseline(next?.variants[0] ?? "");
     setHidden([]);
+    setRangePreset("all");
+    setCustom({ from: next?.periodStart ?? "", to: next?.periodEnd ?? "" });
   }
 
   if (!test || !comparison) return null; // the parent shows the empty state
@@ -163,73 +236,81 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
   return (
     <div className="@container space-y-10">
       {/* Filters: one row on wide screens, wrapping on smaller ones. */}
-      <section aria-label="Filters" className="flex flex-wrap items-end gap-x-4 gap-y-4 border-b border-line pb-6 @[68rem]:flex-nowrap">
-        <div className="w-full min-w-0 sm:w-auto sm:min-w-[16rem] sm:flex-1">
-          <FieldLabel id="test-label">Test</FieldLabel>
-          <Select
-            labelId="test-label"
-            value={test.id}
-            onChange={changeTest}
-            options={tests.map((t) => ({ value: t.id, label: `${t.name} (${t.id})` }))}
-          />
-        </div>
-        <div className="shrink-0">
-          <FieldLabel id="market-label">Market</FieldLabel>
-          {/* Buttons for a few markets; a dropdown once there are too many to fit the row. */}
-          {test.markets.length <= 5 ? (
-            <Segmented
-              label="Market"
-              value={safeMarket}
-              onChange={setMarket}
-              options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
-            />
-          ) : (
+      <section aria-labelledby="filters-title" className="border-b border-line pb-6">
+        <h2 id="filters-title" className="mb-3 text-sm font-semibold text-ink">Filters</h2>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-4 @[68rem]:flex-nowrap">
+          <div className="w-full min-w-0 sm:w-auto sm:min-w-[16rem] sm:flex-1">
+            <FieldLabel id="test-label">Test</FieldLabel>
             <Select
-              labelId="market-label"
-              className="w-40"
-              value={safeMarket}
-              onChange={setMarket}
-              options={[{ value: ALL, label: `All markets (${test.markets.length})` }, ...test.markets.map((m) => ({ value: m, label: m }))]}
-            />
-          )}
-        </div>
-        <div className="w-40 shrink-0">
-          <FieldLabel id="baseline-label">Compare with</FieldLabel>
-          <Select labelId="baseline-label" value={safeBaseline} onChange={setBaseline} options={test.variants.map((v) => ({ value: v, label: v }))} />
-        </div>
-        {test.variants.length > 2 && (
-          <div className="w-40 shrink-0">
-            <FieldLabel id="variants-label">Variants</FieldLabel>
-            <Select
-              multiple
-              labelId="variants-label"
-              value={variants}
-              onChange={(shown) => setHidden(test.variants.filter((v) => v !== safeBaseline && !shown.includes(v)))}
-              display={variants.length === test.variants.length ? `All ${variants.length} shown` : `${variants.length} of ${test.variants.length} shown`}
-              options={test.variants.map((v) => ({ value: v, label: v, hint: v === safeBaseline ? "Baseline" : undefined, disabled: v === safeBaseline }))}
+              labelId="test-label"
+              value={test.id}
+              onChange={changeTest}
+              options={tests.map((t) => ({ value: t.id, label: `${t.name} (${t.id})` }))}
             />
           </div>
-        )}
-        <div className="shrink-0 @[60rem]:ml-auto">
-          {/* Spacer label keeps the button aligned with the other controls. */}
-          <span aria-hidden="true" className="mb-1.5 block text-xs">&nbsp;</span>
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90"
-          >
-            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10 13V3.5M6.25 7.25L10 3.5l3.75 3.75" />
-              <path d="M3.5 12.5v2.75c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25V12.5" />
-            </svg>
-            Upload CSV
-          </button>
+          <div className="shrink-0">
+            <FieldLabel id="market-label">Market</FieldLabel>
+            {/* Buttons for a few markets; a dropdown once there are too many to fit the row. */}
+            {test.markets.length <= 5 ? (
+              <Segmented
+                label="Market"
+                value={safeMarket}
+                onChange={setMarket}
+                options={[{ value: ALL, label: "All" }, ...test.markets.map((m) => ({ value: m, label: m }))]}
+              />
+            ) : (
+              <Select
+                labelId="market-label"
+                className="w-40"
+                value={safeMarket}
+                onChange={setMarket}
+                options={[{ value: ALL, label: `All markets (${test.markets.length})` }, ...test.markets.map((m) => ({ value: m, label: m }))]}
+              />
+            )}
+          </div>
+          <div className="w-40 shrink-0">
+            <FieldLabel id="baseline-label">Compare with</FieldLabel>
+            <Select labelId="baseline-label" value={safeBaseline} onChange={setBaseline} options={test.variants.map((v) => ({ value: v, label: v }))} />
+          </div>
+          {test.variants.length > 2 && (
+            <div className="w-40 shrink-0">
+              <FieldLabel id="variants-label">Variants</FieldLabel>
+              <Select
+                multiple
+                labelId="variants-label"
+                value={variants}
+                onChange={(shown) => setHidden(test.variants.filter((v) => v !== safeBaseline && !shown.includes(v)))}
+                display={variants.length === test.variants.length ? `All ${variants.length} shown` : `${variants.length} of ${test.variants.length} shown`}
+                options={test.variants.map((v) => ({ value: v, label: v, hint: v === safeBaseline ? "Baseline" : undefined, disabled: v === safeBaseline }))}
+              />
+            </div>
+          )}
+          {/* Dates sit at the right end of the row on wide screens. */}
+          <div className="shrink-0 @[60rem]:ml-auto">
+            <FieldLabel id="dates-label">Dates</FieldLabel>
+            <DateRangePicker
+              labelId="dates-label"
+              preset={safePreset}
+              presets={presets}
+              splittable={showDates}
+              coveredFor={(r) => coveredRange(test, r)}
+              bounds={bounds}
+              applied={covered}
+              onPreset={setRangePreset}
+              onCustom={(r) => {
+                setCustom(r);
+                setRangePreset("custom");
+              }}
+            />
+          </div>
         </div>
       </section>
 
       <ResultSection
         test={test}
         marketLabel={marketLabel}
+        dates={covered}
+        shortRange={shortRange}
         srm={comparison.srm}
         verdict={verdict}
         decision={decision}
@@ -278,7 +359,7 @@ function Results({ initialFilters, onOpenUpload }: { initialFilters: InitialFilt
         index={index}
         testId={test.id}
         markets={test.markets}
-        segments={test.segments}
+        segments={rangeSegments}
         variants={variants}
         baseline={safeBaseline}
         defs={testDefs}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { periodDays, type SrmResult, type TestSummary } from "@/lib/analysis";
+import type { DateRange } from "@/lib/date-range";
 import type { Decision, MarketResult, SideEffect } from "@/lib/decision";
 import { formatDate, formatLift, formatP, formatValue } from "@/lib/format";
 import { CONVERSION, type Verdict } from "@/lib/goals";
@@ -33,6 +34,10 @@ const OPEN_KEY = "ab-dashboard:result-open";
 interface Props {
   test: TestSummary;
   marketLabel: string;
+  /** The dates the selected range covers. */
+  dates: DateRange;
+  /** Under 14 days: shown, but flagged as an early read. */
+  shortRange: boolean;
   srm: SrmResult | null;
   verdict: Verdict;
   decision: Decision | null;
@@ -42,7 +47,7 @@ interface Props {
  * One show/hide section, open by default. The choice is remembered in this
  * browser (a convenience only, so failures are ignored).
  */
-export function ResultSection({ test, marketLabel, srm, verdict, decision }: Props) {
+export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdict, decision }: Props) {
   const [open, setOpen] = useState(true);
   useEffect(() => {
     try {
@@ -93,8 +98,15 @@ export function ResultSection({ test, marketLabel, srm, verdict, decision }: Pro
             {verdict.detail && <p className="mt-1 text-base text-muted">{verdict.detail}</p>}
             <ul className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
               <li>
-                {formatDate(test.periodStart)} to {formatDate(test.periodEnd)} ({periodDays(test.periodStart, test.periodEnd)} days)
+                {formatDate(dates.from)} to {formatDate(dates.to)} ({periodDays(dates.from, dates.to)} days)
               </li>
+              {shortRange && (
+                <li>
+                  <Badge tone="warn" title="Under 14 days of data. A single week can be skewed by a sale or a weekend.">
+                    Short range: treat this as an early read. Decide on 2+ weeks.
+                  </Badge>
+                </li>
+              )}
               <li>{marketLabel}</li>
               {srm && (
                 <li>
