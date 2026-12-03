@@ -26,15 +26,15 @@ type MetricSet = "all" | "required" | MetricGroup;
 const ALL = "ALL";
 
 /**
- * Starts empty with the data popup open; once data is loaded (sample or
- * upload) the results show, and the popup is one click away in the filters.
+ * A first visit shows the sample data. If the visitor clears it, the data popup
+ * opens; otherwise it's one click away in the filters.
  */
 export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }) {
   const { ready, tests } = useData();
   const [uploadOpen, setUploadOpen] = useState(false);
   const empty = tests.length === 0;
 
-  // Open the popup when there is nothing to show (first visit, or after clearing).
+  // Open the popup when there is nothing to show (after clearing the data).
   useEffect(() => {
     if (ready && empty) setUploadOpen(true);
   }, [ready, empty]);

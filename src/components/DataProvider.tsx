@@ -112,8 +112,8 @@ function writeStored(v: Stored | null): boolean {
 }
 
 /**
- * Holds the dashboard's data. It starts empty; the visitor loads the sample
- * data or uploads CSVs. Uploads never leave the browser: the last choice is
+ * Holds the dashboard's data. A first visit shows the sample data; the visitor
+ * can upload CSVs or clear it. Uploads never leave the browser: the last choice is
  * remembered in this browser's storage so a reload keeps the results.
  */
 export function DataProvider({ sample, children }: { sample: Dataset; children: ReactNode }) {
@@ -133,6 +133,11 @@ export function DataProvider({ sample, children }: { sample: Dataset; children: 
       }
       setDataset(data);
       setStored(saved);
+    } else {
+      // First visit: show the sample data straight away (not saved, so the
+      // browser only remembers choices the visitor actually made).
+      setDataset(sample);
+      setStored({ base: "sample", uploads: [] });
     }
     setReady(true);
   }, [sample]);
@@ -160,11 +165,10 @@ export function DataProvider({ sample, children }: { sample: Dataset; children: 
   );
 
   const clear = useCallback(() => {
+    // Saved as an explicit "no data" choice, so a reload doesn't bring the sample back.
     setDataset(EMPTY);
-    setStored({ base: "none", uploads: [] });
-    writeStored(null);
-    setNotSaved(false);
-  }, []);
+    persist({ base: "none", uploads: [] });
+  }, [persist]);
 
   const source: DataSource = !dataset.rows.length ? "none" : stored.uploads.length ? "upload" : "sample";
 

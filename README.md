@@ -13,7 +13,7 @@ npm run build && npm start
 ```
 
 ## Features
-- **Starts empty, data in a popup:** the first visit opens the *Add your test data* popup. Choose **Use the sample data** (the fictional data from the brief) or upload your own CSV. The **Upload CSV** button in the filter row reopens it to add or replace files, see the data checks or clear the data. The last data used is remembered in that browser (`localStorage`, re-validated on every load), so a reload keeps the results; nothing is sent to a server.
+- **Sample data on first visit, your data in a popup:** the first visit shows the fictional sample data from the brief straight away. The **Upload CSV** button in the filter row opens the *Add your test data* popup to upload your own CSV (add to or replace the current data), see the data checks, switch back to the sample or clear the data. The last data used is remembered in that browser (`localStorage`, re-validated on every load), so a reload keeps the results; nothing is sent to a server. Clearing is remembered too, so a reload stays empty until you add data.
 - **Side-by-side variants** for all required metrics: sessions, add to cart, checkout started, conversion rate, AOV, revenue per visitor, upsell take rate, subscription rate (plus purchases/revenue as supporting inputs).
 - **Filters:** test, market (All / per market), baseline variant, variant visibility, metric group, metric search. Filters are kept in the URL so a view can be shared.
 - **Lift vs baseline** (relative % and absolute difference), best variant highlighted, lower-is-better metrics handled (e.g. refund rate).

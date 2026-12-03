@@ -28,9 +28,11 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!d) return;
     if (open && !d.open) {
       setMessage(null);
+      // Your own files replace the sample by default; further files add to them.
+      setMode(source === "upload" ? "append" : "replace");
       d.showModal();
     } else if (!open && d.open) d.close();
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- only on open
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
