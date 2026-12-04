@@ -71,9 +71,9 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
     <section aria-labelledby="result-title" className="rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
         <div className="min-w-0">
-          <h2 id="result-title" className="text-lg font-semibold text-ink">Test result</h2>
+          <h2 id="result-title" className="text-lg font-semibold text-ink">Result summary</h2>
           <p className="mt-0.5 text-sm text-muted">
-            {test.name}. Judged on {CONVERSION.noun} ({CONVERSION.numerator} ÷ {CONVERSION.denominator}).
+            {test.name}. The winner is picked on {CONVERSION.noun} ({CONVERSION.numerator} ÷ {CONVERSION.denominator}); the other cards show what else changes.
           </p>
         </div>
         <button
@@ -83,7 +83,7 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
           aria-controls="result-body"
           className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-ink px-4 py-2 text-sm font-semibold text-ink hover:bg-canvas"
         >
-          {open ? "Hide result" : "Show result"}
+          {open ? "Hide summary" : "Show summary"}
           <svg aria-hidden="true" viewBox="0 0 20 20" className={cx("h-4 w-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5.5 8l4.5 4.5L14.5 8" />
           </svg>

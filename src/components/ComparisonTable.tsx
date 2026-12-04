@@ -25,7 +25,7 @@ export function ComparisonTable({ rows, variants, baseline, sessionsByVariant, l
       <PanelHeader
         id="all-metrics"
         title="All metrics, side by side"
-        subtitle={`${marketLabel}, compared with ${baseline}. Green and red mark changes that help or hurt. Counts that depend on traffic stay grey.`}
+        subtitle={`${marketLabel}, compared with ${baseline}.`}
         info={
           <Tooltip
             label="How to read this table"
