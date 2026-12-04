@@ -27,6 +27,9 @@ import { MarketBreakdown } from "./MarketBreakdown";
 import { Select } from "./Select";
 import { UploadDialog } from "./UploadDialog";
 import { ResultSection } from "./ResultSection";
+import { ConversionChart } from "./ConversionChart";
+import { conversionByMarket, conversionOverTime } from "@/lib/chart-data";
+import { variantStyles } from "@/lib/variant-colors";
 import { FieldLabel, inputClass, Segmented } from "./ui";
 
 export interface InitialFilters {
@@ -231,6 +234,23 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- arrays are derived from the keys below
     [index, test?.id, variants.join(), segments.join(), safeBaseline, testDefs, labelOf],
   );
+  // ---- Chart: same numbers as the tables, one colour per variant ----
+  const styles = useMemo(() => variantStyles(test?.variants ?? []), [test]);
+  const hasConversion = testDefs.some((d) => d.key === "conversion_rate");
+  const chartData = useMemo(
+    () =>
+      test && hasConversion
+        ? {
+            byMarket: conversionByMarket(index, test.id, variants, rangeSegments, selectedMarkets, testDefs, labelOf),
+            overTime: conversionOverTime(index, test.id, variants, rangeSegments, selectedMarkets, testDefs, labelOf),
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- arrays are derived from the keys below
+    [index, test?.id, hasConversion, variants.join(), rangeSegments.map((s) => s.id).join(), selectedMarkets.join(), testDefs, labelOf],
+  );
+  const shownSessions = variants.map((v) => comparison?.sessionsByVariant[v] ?? null);
+  const totalSessions = shownSessions.every((n) => n !== null) ? shownSessions.reduce<number>((a, n) => a + (n ?? 0), 0) : null;
+
   // Also skip a metric the selected markets have no values for.
   const visibleRows = comparison?.rows.filter((r) => visibleDefs.includes(r.def) && r.cells.some((c) => c.value !== null)) ?? [];
 
@@ -348,6 +368,12 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
         srm={comparison.srm}
         verdict={verdict}
         decision={decision}
+        sessions={totalSessions}
+        chart={
+          chartData && (
+            <ConversionChart variants={variants} baseline={safeBaseline} styles={styles} byMarket={chartData.byMarket} overTime={chartData.overTime} />
+          )
+        }
       />
 
       <div className="space-y-4">
@@ -386,6 +412,7 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
           sessionsByVariant={comparison.sessionsByVariant}
           labelOf={labelOf}
           marketLabel={marketLabel}
+          styles={styles}
         />
       </div>
 
@@ -401,6 +428,7 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
         onMetricChange={setBreakdownMetric}
         labelOf={labelOf}
         selected={safeMarket === ALL ? null : safeMarket}
+        styles={styles}
       />
     </div>
   );

@@ -41,13 +41,17 @@ interface Props {
   srm: SrmResult | null;
   verdict: Verdict;
   decision: Decision | null;
+  /** The conversion chart, or null when the data has no conversion rate. */
+  chart: ReactNode;
+  /** Visitors in the selection, all variants together. */
+  sessions: number | null;
 }
 
 /**
  * One show/hide section, open by default. The choice is remembered in this
  * browser (a convenience only, so failures are ignored).
  */
-export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdict, decision }: Props) {
+export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdict, decision, chart, sessions }: Props) {
   const [open, setOpen] = useState(true);
   useEffect(() => {
     try {
@@ -92,35 +96,65 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
 
       {open && (
         <div id="result-body" className="space-y-6 border-t border-line px-5 pb-5 pt-6">
-          <div>
+          <div className="space-y-4">
             <h3 id="verdict" className="display text-ink">{verdict.headline}</h3>
-            {verdict.rates && <p className="mt-3 text-base tabular-nums text-ink">{verdict.rates}</p>}
-            {verdict.detail && <p className="mt-1 text-base text-muted">{verdict.detail}</p>}
-            <ul className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
-              <li>
-                {formatDate(dates.from)} to {formatDate(dates.to)} ({periodDays(dates.from, dates.to)} days)
-              </li>
-              {shortRange && (
-                <li>
-                  <Badge tone="warn" title="Under 14 days of data. A single week can be skewed by a sale or a weekend.">
-                    Short range: treat this as an early read. Decide on 2+ weeks.
-                  </Badge>
-                </li>
+            {/* The chart (70%) and the test details (30%); stacked on small screens, chart first. */}
+            <div className="grid gap-4 lg:grid-cols-[7fr_3fr]">
+              {chart ?? (
+                <div className="rounded-xl border border-line p-5 text-sm text-muted">{verdict.rates || verdict.detail || "No conversion rate to chart."}</div>
               )}
-              <li>{marketLabel}</li>
-              {srm && (
-                <li>
-                  <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, ${formatP(srm.pValue)}`}>
-                    {srm.mismatch ? "Traffic split is uneven" : "Traffic split is even"}
-                  </Badge>
-                </li>
-              )}
-            </ul>
+              <TestDetails dates={dates} shortRange={shortRange} marketLabel={marketLabel} srm={srm} sessions={sessions} />
+            </div>
           </div>
 
           {decision && <SummaryBody decision={decision} />}
         </div>
       )}
+    </section>
+  );
+}
+
+function TestDetails({ dates, shortRange, marketLabel, srm, sessions }: { dates: DateRange; shortRange: boolean; marketLabel: string; srm: SrmResult | null; sessions: number | null }) {
+  const days = periodDays(dates.from, dates.to);
+  const row = "border-t border-line py-3 first:border-t-0 first:pt-0 last:pb-0";
+  return (
+    <section aria-labelledby="details-title" className="rounded-xl border border-line p-4 sm:p-5">
+      <h4 id="details-title" className="mb-3 text-sm font-semibold text-ink">About this test</h4>
+      <dl className="text-sm">
+        <div className={row}>
+          <dt className="text-xs text-muted">Dates</dt>
+          <dd className="mt-0.5 text-ink">
+            {formatDate(dates.from)} to {formatDate(dates.to)} ({days} {days === 1 ? "day" : "days"})
+          </dd>
+          {shortRange && (
+            <dd className="mt-2">
+              <Badge tone="warn" title="Under 14 days of data. A single week can be skewed by a sale or a weekend.">
+                Short range: treat this as an early read
+              </Badge>
+            </dd>
+          )}
+        </div>
+        <div className={row}>
+          <dt className="text-xs text-muted">Markets</dt>
+          <dd className="mt-0.5 text-ink">{marketLabel}</dd>
+        </div>
+        {sessions !== null && (
+          <div className={row}>
+            <dt className="text-xs text-muted">Visitors</dt>
+            <dd className="mt-0.5 tabular-nums text-ink">{count.format(sessions)} sessions, all variants</dd>
+          </div>
+        )}
+        {srm && (
+          <div className={row}>
+            <dt className="text-xs text-muted">Traffic split</dt>
+            <dd className="mt-1">
+              <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, ${formatP(srm.pValue)}`}>
+                {srm.mismatch ? "Uneven: check how visitors were assigned" : "Even"}
+              </Badge>
+            </dd>
+          </div>
+        )}
+      </dl>
     </section>
   );
 }

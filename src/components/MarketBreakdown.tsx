@@ -3,6 +3,8 @@ import { computeMetric, relativeLift, type DataIndex, type Segment } from "@/lib
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
 import { Select } from "./Select";
+import { VariantDot } from "./ConversionChart";
+import type { VariantStyle } from "@/lib/variant-colors";
 import { Badge, cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
@@ -19,6 +21,7 @@ interface Props {
   labelOf: (k: string) => string;
   /** The Market filter: one market, or null for all. Its row is highlighted because it matches the table above. */
   selected: string | null;
+  styles: Record<string, VariantStyle>;
 }
 
 /** One metric, broken down by market, so blended totals can be sanity-checked. */
@@ -27,7 +30,7 @@ interface Props {
  * them. The row that matches the table above (the selected market, or "All
  * markets") is highlighted.
  */
-export function MarketBreakdown({ index, testId, markets, segments, variants, baseline, defs, metricKey, onMetricChange, labelOf, selected }: Props) {
+export function MarketBreakdown({ index, testId, markets, segments, variants, baseline, defs, metricKey, onMetricChange, labelOf, selected, styles }: Props) {
   const def = defs.find((d) => d.key === metricKey) ?? defs[0];
 
   const table = useMemo(() => {
@@ -68,7 +71,10 @@ export function MarketBreakdown({ index, testId, markets, segments, variants, ba
               {variants.map((v) => (
                 <th key={v} scope="col" className="px-4 py-3 font-semibold text-ink">
                   <span className="inline-flex flex-wrap items-center gap-2">
-                    {v}
+                    <span className="inline-flex items-center gap-1.5">
+                      {styles[v] && <VariantDot style={styles[v]} />}
+                      {v}
+                    </span>
                     {v === baseline && <Badge>Baseline</Badge>}
                   </span>
                 </th>

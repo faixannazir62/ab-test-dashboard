@@ -15,6 +15,8 @@ import {
   twoProportionZTest,
 } from "../analysis";
 import { formatLift, formatValue } from "../format";
+import { conversionByMarket, conversionOverTime } from "../chart-data";
+import { variantStyle, variantStyles } from "../variant-colors";
 
 const csv = readFileSync(path.join(__dirname, "../../../data/ab-test-data.csv"), "utf8");
 const parsed = parseAbCsv(csv);
@@ -676,5 +678,70 @@ describe("saving data in the browser (localStorage up to 5 MB, IndexedDB above)"
     } finally {
       delete g.window;
     }
+  });
+});
+
+describe("Result summary chart", () => {
+  it("bars match the tables: each market, then All markets", () => {
+    const t = testOf("T002-EXAMPLE");
+    const groups = conversionByMarket(index, t.id, t.variants, t.segments, t.markets, defs, labelOf);
+    expect(groups.map((g) => g.label)).toEqual(["US", "AU", "All markets"]);
+    for (const g of groups) {
+      const ms = g.total ? t.markets : [g.label];
+      for (const p of g.points) expect(p.rate).toBe(calc(t.id, p.variant, ms, "conversion_rate"));
+    }
+    // Hover numbers: purchases ÷ sessions give the bar's rate.
+    const us = groups[0].points[0];
+    expect(us.purchases! / us.sessions!).toBeCloseTo(us.rate!, 12);
+  });
+
+  it("one market selected: one group, no All markets", () => {
+    const t = testOf("T001-EXAMPLE");
+    const groups = conversionByMarket(index, t.id, t.variants, t.segments, ["GB"], defs, labelOf);
+    expect(groups.map((g) => g.label)).toEqual(["GB"]);
+  });
+
+  it("no line chart when the data has only one period", () => {
+    const t = testOf("T002-EXAMPLE");
+    expect(conversionOverTime(index, t.id, t.variants, t.segments, t.markets, defs, labelOf)).toEqual([]);
+  });
+
+  it("line chart is a running total, so the last point equals the whole range", () => {
+    const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
+    const r = (v: string, m: string, d: string, k: string, n: number) => `D1,Daily,${v},${m},${d},${d},${k},${n},integer`;
+    const p = parseAbCsv(
+      [
+        H,
+        r("Control", "US", "2026-11-01", "sessions", 100), r("Control", "US", "2026-11-01", "purchases", 10),
+        r("Control", "US", "2026-11-02", "sessions", 300), r("Control", "US", "2026-11-02", "purchases", 2),
+        r("Control", "GB", "2026-11-02", "sessions", 100), r("Control", "GB", "2026-11-02", "purchases", 8),
+        r("B", "US", "2026-11-01", "sessions", 100), r("B", "US", "2026-11-01", "purchases", 5),
+        r("B", "US", "2026-11-02", "sessions", 300), r("B", "US", "2026-11-02", "purchases", 15),
+        r("B", "GB", "2026-11-02", "sessions", 100), r("B", "GB", "2026-11-02", "purchases", 0),
+      ].join("\n"),
+    );
+    expect(p.errors).toEqual([]);
+    const d = buildMetricDefinitions(p.rows);
+    const idx = buildIndex(p.rows);
+    const t = listTests(p.rows)[0];
+    const lab = (k: string) => k;
+    const all = conversionOverTime(idx, t.id, t.variants, t.segments, t.markets, d, lab);
+    expect(all.map((x) => x.date)).toEqual(["2026-11-01", "2026-11-02"]);
+    expect(all[0].points.map((x) => x.rate)).toEqual([10 / 100, 5 / 100]);
+    expect(all[1].points.map((x) => x.rate)).toEqual([20 / 500, 20 / 500]);
+    // Only US: GB's day is left out.
+    const us = conversionOverTime(idx, t.id, t.variants, t.segments, ["US"], d, lab);
+    expect(us[1].points.map((x) => x.rate)).toEqual([12 / 400, 20 / 400]);
+  });
+
+  it("each variant keeps its colour whatever the filters, and no two of the first 10 look the same", () => {
+    const all = ["Control", ...Array.from({ length: 9 }, (_, i) => `V${i + 1}`)];
+    const styles = variantStyles(all);
+    expect(styles.Control.color).toBe("#14302a");
+    expect(variantStyle(all, "V3")).toEqual(styles.V3);
+    const keys = all.map((v) => `${styles[v].color}|${styles[v].patterned}`);
+    expect(new Set(keys).size).toBe(10);
+    // Green and red stay free for better / worse.
+    for (const v of all) expect(["#17804a", "#b42318"]).not.toContain(styles[v].color);
   });
 });

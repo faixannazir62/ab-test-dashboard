@@ -3,6 +3,8 @@ import { describeAggregation, GROUP_LABELS, GROUP_ORDER } from "@/lib/metrics";
 import { formatDelta, formatLift, formatP, formatValue } from "@/lib/format";
 import type { ComparisonRow } from "@/lib/view-model";
 import { TipLine, Tooltip } from "./Tooltip";
+import { VariantDot } from "./ConversionChart";
+import type { VariantStyle } from "@/lib/variant-colors";
 import { Badge, cx, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
@@ -11,13 +13,14 @@ interface Props {
   baseline: string;
   sessionsByVariant: Record<string, number | null>;
   labelOf: (key: string) => string;
+  styles: Record<string, VariantStyle>;
   marketLabel: string;
 }
 
 /** Funnel counts that are also shown as a share of sessions. */
 const SHOW_SHARE_OF_SESSIONS = new Set(["add_to_cart", "checkout_started", "purchases"]);
 
-export function ComparisonTable({ rows, variants, baseline, sessionsByVariant, labelOf, marketLabel }: Props) {
+export function ComparisonTable({ rows, variants, baseline, sessionsByVariant, labelOf, marketLabel, styles }: Props) {
   const groups = GROUP_ORDER.map((g) => ({ group: g, rows: rows.filter((r) => r.def.group === g) })).filter((g) => g.rows.length);
 
   return (
@@ -52,7 +55,10 @@ export function ComparisonTable({ rows, variants, baseline, sessionsByVariant, l
                 {variants.map((v) => (
                   <th key={v} scope="col" className="px-4 py-3 font-semibold text-ink">
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      {v}
+                      <span className="inline-flex items-center gap-1.5">
+                        {styles[v] && <VariantDot style={styles[v]} />}
+                        {v}
+                      </span>
                       {v === baseline && <Badge>Baseline</Badge>}
                     </span>
                   </th>
