@@ -369,6 +369,7 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
         verdict={verdict}
         decision={decision}
         sessions={totalSessions}
+        variantCount={{ shown: variants.length, total: test.variants.length }}
         chart={
           chartData && (
             <ConversionChart variants={variants} baseline={safeBaseline} styles={styles} byMarket={chartData.byMarket} overTime={chartData.overTime} />

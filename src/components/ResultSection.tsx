@@ -43,15 +43,17 @@ interface Props {
   decision: Decision | null;
   /** The conversion chart, or null when the data has no conversion rate. */
   chart: ReactNode;
-  /** Visitors in the selection, all variants together. */
+  /** Visitors in the selection, the shown variants together. */
   sessions: number | null;
+  /** How many variants are shown, out of how many in the test. */
+  variantCount: { shown: number; total: number };
 }
 
 /**
  * One show/hide section, open by default. The choice is remembered in this
  * browser (a convenience only, so failures are ignored).
  */
-export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdict, decision, chart, sessions }: Props) {
+export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdict, decision, chart, sessions, variantCount }: Props) {
   const [open, setOpen] = useState(true);
   useEffect(() => {
     try {
@@ -73,10 +75,12 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
   return (
     // One white box: the header is the accordion's trigger row, the result opens inside it.
     <section aria-labelledby="result-title" className="rounded-xl border border-line bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
-        <div className="min-w-0">
+      {/* On wider screens the button stays on the right and a long description wraps beside it. */}
+      <div className="flex flex-col items-start gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0 sm:flex-1">
           <h2 id="result-title" className="text-lg font-semibold text-ink">Result summary</h2>
-          <p className="mt-0.5 text-sm text-muted">
+          {/* Kept to 70% of the row on large screens, so long lines stay easy to read. */}
+          <p className="mt-0.5 text-sm text-muted lg:max-w-[70%]">
             {test.name}. The winner is picked on {CONVERSION.noun} ({CONVERSION.numerator} ÷ {CONVERSION.denominator}); the other cards show what else changes.
           </p>
         </div>
@@ -103,7 +107,7 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
               {chart ?? (
                 <div className="rounded-xl border border-line p-5 text-sm text-muted">{verdict.rates || verdict.detail || "No conversion rate to chart."}</div>
               )}
-              <TestDetails dates={dates} shortRange={shortRange} marketLabel={marketLabel} srm={srm} sessions={sessions} />
+              <TestDetails dates={dates} shortRange={shortRange} marketLabel={marketLabel} srm={srm} sessions={sessions} variantCount={variantCount} />
             </div>
           </div>
 
@@ -114,7 +118,7 @@ export function ResultSection({ test, marketLabel, dates, shortRange, srm, verdi
   );
 }
 
-function TestDetails({ dates, shortRange, marketLabel, srm, sessions }: { dates: DateRange; shortRange: boolean; marketLabel: string; srm: SrmResult | null; sessions: number | null }) {
+function TestDetails({ dates, shortRange, marketLabel, srm, sessions, variantCount }: { dates: DateRange; shortRange: boolean; marketLabel: string; srm: SrmResult | null; sessions: number | null; variantCount: { shown: number; total: number } }) {
   const days = periodDays(dates.from, dates.to);
   const row = "border-t border-line py-3 first:border-t-0 first:pt-0 last:pb-0";
   return (
@@ -141,7 +145,8 @@ function TestDetails({ dates, shortRange, marketLabel, srm, sessions }: { dates:
         {sessions !== null && (
           <div className={row}>
             <dt className="text-xs text-muted">Visitors</dt>
-            <dd className="mt-0.5 tabular-nums text-ink">{count.format(sessions)} sessions, all variants</dd>
+            <dd className="mt-0.5 tabular-nums text-ink">{count.format(sessions)} sessions,{" "}
+              {variantCount.shown === variantCount.total ? "all variants" : `${variantCount.shown} of ${variantCount.total} variants`}</dd>
           </div>
         )}
         {srm && (
