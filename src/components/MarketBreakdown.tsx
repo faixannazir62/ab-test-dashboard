@@ -3,7 +3,7 @@ import { computeMetric, relativeLift, type DataIndex, type Segment } from "@/lib
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
 import { Select } from "./Select";
-import { cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
+import { Badge, cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
   index: DataIndex;
@@ -66,7 +66,12 @@ export function MarketBreakdown({ index, testId, markets, segments, variants, ba
             <tr className="sticky top-0 z-10 border-b border-line bg-surface text-left">
               <th scope="col" className="px-5 py-3 font-medium text-muted">Market</th>
               {variants.map((v) => (
-                <th key={v} scope="col" className="px-4 py-3 font-semibold text-ink">{v}</th>
+                <th key={v} scope="col" className="px-4 py-3 font-semibold text-ink">
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    {v}
+                    {v === baseline && <Badge>Baseline</Badge>}
+                  </span>
+                </th>
               ))}
             </tr>
           </thead>
