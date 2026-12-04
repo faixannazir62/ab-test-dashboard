@@ -3,7 +3,7 @@ import { computeMetric, relativeLift, type DataIndex, type Segment } from "@/lib
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
 import { Select } from "./Select";
-import { Badge, cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
+import { cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
   index: DataIndex;
@@ -80,10 +80,7 @@ export function MarketBreakdown({ index, testId, markets, segments, variants, ba
                   className={cx("border-b border-line last:border-0", current && "bg-canvas shadow-[inset_3px_0_0_var(--color-ink)]")}
                 >
                   <th scope="row" className={cx("px-5 py-3 text-left text-ink", row.total ? "font-semibold" : "font-medium")}>
-                    <span className="flex flex-wrap items-center gap-2">
-                      {row.label}
-                      {current && <Badge>Shown above</Badge>}
-                    </span>
+                    {row.label}
                   </th>
                   {row.cells.map((c, i) => (
                     <td key={variants[i]} className="px-4 py-3" title={c.method}>
