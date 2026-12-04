@@ -6,7 +6,7 @@ import "./globals.css";
 const instrument = Instrument_Sans({ variable: "--font-instrument", subsets: ["latin"], axes: ["wdth"] });
 
 export const metadata: Metadata = {
-  title: "A/B Test Results",
+  title: "A/B Test Dashboard",
   description: "Side-by-side comparison of A/B test variants across funnel, revenue and retention metrics.",
   robots: { index: false, follow: false },
 };

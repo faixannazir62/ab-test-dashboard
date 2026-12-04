@@ -94,7 +94,7 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2.5 px-4 sm:px-6">
           <Logo />
-          <h1 className="text-base font-semibold text-ink">A/B test results</h1>
+          <h1 className="text-base font-semibold text-ink">A/B Test Dashboard</h1>
           {ready && (
             <button
               type="button"

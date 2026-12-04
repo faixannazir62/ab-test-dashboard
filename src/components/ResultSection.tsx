@@ -175,9 +175,9 @@ function SummaryBody({ decision }: { decision: Decision }) {
         <MarketsCard decision={decision} />
       </div>
 
-      {/* Both panels stretch to the taller one's height. */}
+      {/* Both panels stretch to the taller one's height. min-w-0 lets them shrink on phones, so the market table scrolls inside its panel instead of widening the page. */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel labelledBy="side-effects-title">
+        <Panel labelledBy="side-effects-title" className="min-w-0">
           <PanelHeader
             id="side-effects-title"
             title={decision.status === "keep" ? `If you switched to ${chal}` : `Side effects of ${chal}`}
@@ -201,7 +201,7 @@ function SummaryBody({ decision }: { decision: Decision }) {
             <p className="px-5 pb-5 text-xs text-muted">These have no significance test, so “Watch” means check it before rolling out.</p>
           )}
         </Panel>
-        <Panel labelledBy="markets-title">
+        <Panel labelledBy="markets-title" className="min-w-0">
           <PanelHeader
             id="markets-title"
             title="Market by market"
@@ -429,9 +429,10 @@ function SideEffects({ items }: { items: SideEffect[] }) {
       {items.map((s) => {
         const st = STATUS[s.direction];
         return (
-          <li key={s.def.key} className="grid grid-cols-[minmax(0,1fr)_auto_5.5rem] items-center gap-3 border-t border-line py-3 first:border-t-0">
+          <li key={s.def.key} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center sm:grid-cols-[minmax(0,1fr)_auto_5.5rem] gap-3 border-t border-line py-3 first:border-t-0">
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-ink" title={s.def.label}>{s.def.label}</p>
+              {/* Phones wrap long names; wider screens keep one line. */}
+              <p className="break-words text-sm font-medium text-ink sm:truncate" title={s.def.label}>{s.def.label}</p>
               <p className="text-xs tabular-nums text-muted">
                 {formatValue(s.reference, s.def.format)} → {formatValue(s.challenger, s.def.format)}
               </p>
@@ -458,34 +459,56 @@ function Markets({ items, chal, ref_ }: { items: MarketResult[]; chal: string; r
   const th = "px-3 py-2 text-xs font-medium text-muted first:pl-5 last:pr-5";
   const td = "px-3 py-3 first:pl-5 last:pr-5";
   return (
-    <div className="max-h-[26rem] overflow-auto pb-2">
-      <table className="w-full min-w-[30rem] text-sm">
-        <thead>
-          <tr className="sticky top-0 z-10 border-b border-line bg-surface text-left">
-            <th scope="col" className={th}>Market</th>
-            <th scope="col" className={cx(th, "text-right")}><span className="inline-block max-w-[8rem] truncate align-bottom" title={ref_}>{ref_}</span></th>
-            <th scope="col" className={cx(th, "text-right")}><span className="inline-block max-w-[8rem] truncate align-bottom" title={chal}>{chal}</span></th>
-            <th scope="col" className={cx(th, "text-right")}>Change</th>
-            <th scope="col" className={cx(th, "text-right")}>Result</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((m) => {
-            const o = OUTCOME[m.outcome];
-            return (
-              <tr key={m.market} className="border-b border-line last:border-0">
-                <th scope="row" className={cx(td, "text-left font-medium text-ink")}>{m.market}</th>
-                <td className={cx(td, "text-right tabular-nums")}>{formatValue(m.reference, "rate")}</td>
-                <td className={cx(td, "text-right tabular-nums")}>{formatValue(m.challenger, "rate")}</td>
-                <td className={cx(td, "text-right")}><LiftBadge lift={m.lift} higherIsBetter /></td>
-                <td className={cx(td, "text-right")}>
-                  <Badge tone={o.tone} title={m.pValue !== null ? formatP(m.pValue) : undefined}>{o.label}</Badge>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      {/* Compact rows (like Side effects) where the panel is narrow: phones, and half-width panels on mid-size screens. The table is used where it fits. */}
+      <ul className="max-h-[26rem] overflow-y-auto px-5 pb-2 sm:hidden lg:block xl:hidden">
+        {items.map((m) => {
+          const o = OUTCOME[m.outcome];
+          return (
+            <li key={m.market} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-line py-3 first:border-t-0">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-ink">{m.market}</p>
+                <p className="text-xs tabular-nums text-muted">
+                  {formatValue(m.reference, "rate")} → {formatValue(m.challenger, "rate")}
+                </p>
+              </div>
+              <LiftBadge lift={m.lift} higherIsBetter />
+              <span className="justify-self-end">
+                <Badge tone={o.tone} title={m.pValue !== null ? formatP(m.pValue) : undefined}>{o.label}</Badge>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="hidden max-h-[26rem] overflow-auto pb-2 sm:block lg:hidden xl:block">
+        <table className="w-full min-w-[30rem] text-sm">
+          <thead>
+            <tr className="sticky top-0 z-10 border-b border-line bg-surface text-left">
+              <th scope="col" className={th}>Market</th>
+              <th scope="col" className={cx(th, "text-right")}><span className="inline-block max-w-[8rem] truncate align-bottom" title={ref_}>{ref_}</span></th>
+              <th scope="col" className={cx(th, "text-right")}><span className="inline-block max-w-[8rem] truncate align-bottom" title={chal}>{chal}</span></th>
+              <th scope="col" className={cx(th, "text-right")}>Change</th>
+              <th scope="col" className={cx(th, "text-right")}>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((m) => {
+              const o = OUTCOME[m.outcome];
+              return (
+                <tr key={m.market} className="border-b border-line last:border-0">
+                  <th scope="row" className={cx(td, "text-left font-medium text-ink")}>{m.market}</th>
+                  <td className={cx(td, "text-right tabular-nums")}>{formatValue(m.reference, "rate")}</td>
+                  <td className={cx(td, "text-right tabular-nums")}>{formatValue(m.challenger, "rate")}</td>
+                  <td className={cx(td, "text-right")}><LiftBadge lift={m.lift} higherIsBetter /></td>
+                  <td className={cx(td, "text-right")}>
+                    <Badge tone={o.tone} title={m.pValue !== null ? formatP(m.pValue) : undefined}>{o.label}</Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
