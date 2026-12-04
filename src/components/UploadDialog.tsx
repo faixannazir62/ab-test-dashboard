@@ -17,7 +17,9 @@ const code = "rounded bg-neutral-soft px-1 py-0.5 text-[0.8em] text-ink";
 export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { dataset, source, notSaved, sample, defs, quality, loadSample, upload, clear } = useData();
+  const { dataset, source, savedIn, sample, defs, quality, loadSample, upload, clear } = useData();
+  // Set while a file is being read, checked and saved: drives the progress bar.
+  const [busy, setBusy] = useState<{ name: string; size: number; stage: "reading" | "checking" | "saving"; fraction: number } | null>(null);
   const [mode, setMode] = useState<UploadMode>("append");
   // "done" adds a "View the results" link that closes the popup.
   const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string; done?: boolean } | null>(null);
@@ -40,12 +42,18 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
     try {
       if (!/\.csv$/i.test(file.name)) return setMessage({ tone: "bad", text: `${file.name} isn't a CSV file. Choose a file ending in .csv.` });
       if (file.size > MAX_FILE_BYTES) return setMessage({ tone: "bad", text: `${file.name} is over ${MAX_MB} MB. Split it into smaller files.` });
-      const err = upload(await file.text(), file.name, hasData ? mode : "replace");
+      setBusy({ name: file.name, size: file.size, stage: "reading", fraction: 0 });
+      const text = await file.text();
+      setBusy((b) => b && { ...b, stage: "checking" });
+      const err = await upload(text, file.name, hasData ? mode : "replace", (fraction) =>
+        setBusy((b) => b && { ...b, stage: fraction >= 1 ? "saving" : "checking", fraction }),
+      );
       // The results update behind the popup; the visitor closes it when ready.
       setMessage(err ? { tone: "bad", text: err } : { tone: "good", text: `Uploaded "${file.name}".`, done: true });
     } catch {
       setMessage({ tone: "bad", text: `${file.name} couldn't be read. Check that it's a plain-text CSV.` });
     } finally {
+      setBusy(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   }
@@ -101,7 +109,7 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
           </p>
           <button
             type="button"
-            disabled={!sample.rows.length || source === "sample"}
+            disabled={!sample.rows.length || source === "sample" || !!busy}
             onClick={() => {
               loadSample();
               setMessage({ tone: "good", text: "Sample data loaded.", done: true });
@@ -122,20 +130,36 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
                 value={mode}
                 onChange={setMode}
                 options={[
-                  { value: "append", label: "Add to current" },
-                  { value: "replace", label: "Replace current" },
+                  { value: "append", label: "Add to current", disabled: !!busy },
+                  { value: "replace", label: "Replace current", disabled: !!busy },
                 ]}
               />
             </div>
           )}
-          <input ref={inputRef} id="csv-upload" type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => handleFile(e.target.files?.[0])} />
-          <label htmlFor="csv-upload" className="mt-4 cursor-pointer self-start rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-ink/90">
-            Choose CSV file
+          <input
+            ref={inputRef}
+            id="csv-upload"
+            type="file"
+            accept=".csv,text/csv"
+            className="sr-only"
+            disabled={!!busy}
+            onChange={(e) => handleFile(e.target.files?.[0])}
+          />
+          <label
+            htmlFor="csv-upload"
+            aria-disabled={!!busy}
+            className={cx(
+              "mt-4 self-start rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white",
+              busy ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-ink/90",
+            )}
+          >
+            {busy ? "Uploading…" : "Choose CSV file"}
           </label>
         </section>
       </div>
 
       <div className="px-6">
+        {busy && <UploadProgress {...busy} />}
         {message && (
           <p role="status" className={cx("mt-3 text-sm", message.tone === "good" ? "text-good" : "text-bad")}>
             {message.text}
@@ -149,7 +173,7 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </p>
         )}
-        {notSaved && (
+        {savedIn === null && !busy && (
           <p role="status" className="mt-3 text-sm text-warn">This browser couldn&apos;t remember the data, so it will be gone after a reload.</p>
         )}
       </div>
@@ -209,11 +233,12 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
         {hasData ? (
           <button
             type="button"
+            disabled={!!busy}
             onClick={() => {
               clear();
               setMessage(null);
             }}
-            className="rounded-md px-3 py-2 text-sm font-semibold text-bad hover:bg-bad-soft">
+            className="rounded-md px-3 py-2 text-sm font-semibold text-bad hover:bg-bad-soft disabled:cursor-not-allowed disabled:opacity-40">
             Clear data
           </button>
         ) : (
@@ -228,5 +253,41 @@ export function UploadDialog({ open, onClose }: { open: boolean; onClose: () => 
         </button>
       </div>
     </dialog>
+  );
+}
+
+const STAGE_LABEL = { reading: "Reading", checking: "Checking rows in", saving: "Saving" } as const;
+
+/**
+ * Progress for one upload. Reading a local file is near-instant; checking the
+ * rows is most of the time, and saving a big file to the browser comes last.
+ */
+function UploadProgress({ name, size, stage, fraction }: { name: string; size: number; stage: keyof typeof STAGE_LABEL; fraction: number }) {
+  // Overall: reading 0–5%, checking 5–90%, saving 90–100%.
+  const overall = stage === "reading" ? 0.02 : stage === "checking" ? 0.05 + fraction * 0.85 : 0.95;
+  const pct = Math.round(overall * 100);
+  const mb = size / 1024 / 1024;
+  return (
+    <div className="mt-3" role="status" aria-live="polite">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="min-w-0 truncate text-ink">
+          {STAGE_LABEL[stage]} &ldquo;{name}&rdquo;{stage === "saving" ? " in this browser" : ""}…
+        </span>
+        <span className="flex shrink-0 gap-3 tabular-nums text-muted">
+          {mb >= 0.1 && <span>{mb.toFixed(1)} MB</span>}
+          <span>{pct}%</span>
+        </span>
+      </div>
+      <div
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-neutral-soft"
+        role="progressbar"
+        aria-label={`Uploading ${name}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+      >
+        <div className="h-full rounded-full bg-good transition-[width] duration-150 ease-out" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
   );
 }

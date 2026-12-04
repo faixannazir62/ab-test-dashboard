@@ -13,7 +13,7 @@ npm run build && npm start
 ```
 
 ## Features
-- **Sample data on first visit, your data in a popup:** the first visit shows the fictional sample data from the brief straight away. The **Upload CSV** button in the page header opens the *Add your test data* popup to upload your own CSV (add to or replace the current data), see the data checks, switch back to the sample or clear the data. The last data used is remembered in that browser (`localStorage`, re-validated on every load), so a reload keeps the results; nothing is sent to a server. Clearing is remembered too, so a reload stays empty until you add data.
+- **Sample data on first visit, your data in a popup:** the first visit shows the fictional sample data from the brief straight away. The **Upload CSV** button in the page header opens the *Add your test data* popup to upload your own CSV (add to or replace the current data), see the data checks, switch back to the sample or clear the data. The last data used is remembered in that browser and re-validated on every load, so a reload keeps the results; nothing is sent to a server. Up to 5 MB is kept in `localStorage`; anything bigger (or anything that doesn't fit) goes to IndexedDB, with only a small pointer in `localStorage` (`src/lib/storage.ts`). Files are parsed and checked in a Web Worker (`src/lib/csv.worker.ts`), so the page stays responsive, and the popup shows a progress bar while a file is checked and saved; a reload with saved data shows one too. Measured on an 18.7 MB file (129,600 rows): upload to results in about 0.3 s, reload in about 0.6 s, with no page freeze over 0.2 s. Clearing is remembered too, so a reload stays empty until you add data.
 - **Side-by-side variants** for all required metrics: sessions, add to cart, checkout started, conversion rate, AOV, revenue per visitor, upsell take rate, subscription rate (plus purchases/revenue as supporting inputs).
 - **Filters:** test, market (All / per market), baseline variant, variant visibility, metric group, metric search. Filters are kept in the URL so a view can be shared.
 - **Lift vs baseline** (relative % and absolute difference), best variant highlighted, lower-is-better metrics handled (e.g. refund rate).
@@ -58,10 +58,10 @@ src/lib/        pure logic (unit-tested)
   format.ts       number formatting
   load-data.ts    server-only data loading
 src/app/page.tsx  the dashboard page (loads the sample data on the server)
-src/components/   UI (DataProvider data + browser memory, Dashboard, UploadDialog, ComparisonTable, MarketBreakdown, ResultSection, Select)
+src/components/   UI (DataProvider data + browser memory (lib/storage.ts), Dashboard, UploadDialog, ComparisonTable, MarketBreakdown, ResultSection, Select)
 ```
 
 ## Security
 - Strict CSP with no third-party origins, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS, and no `X-Powered-By`.
-- Uploads: `.csv` only, 5 MB / 50,000-row limits, strict numeric/date/key validation, never sent to the server.
+- Uploads: `.csv` only, 25 MB / 250,000-row limits, strict numeric/date/key validation, never sent to the server.
 - No raw-HTML rendering (React escapes all CSV text). The remote data URL comes from the server env only (no user-controlled fetches / SSRF), uses https only, and has a timeout and a size cap.

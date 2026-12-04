@@ -2,9 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { buildIndex, listTests, qualityChecks, type DataIndex, type TestSummary } from "@/lib/analysis";
-import { overlapWarnings, parseAbCsv } from "@/lib/csv";
+import { overlapWarnings } from "@/lib/csv";
 import { buildMetricDefinitions, humanize } from "@/lib/metrics";
-import type { DataRow, MetricDefinition, ParseIssue } from "@/lib/types";
+import { parseInBackground, type OnProgress } from "@/lib/parse-in-background";
+import { readStored, writeStored, type SavedIn, type Stored, type UploadMode } from "@/lib/storage";
+import type { DataRow, MetricDefinition, ParseIssue, ParseResult } from "@/lib/types";
 
 export interface Dataset {
   rows: DataRow[];
@@ -13,25 +15,20 @@ export interface Dataset {
   sourceLabel: string;
 }
 
-export type UploadMode = "replace" | "append";
+export type { UploadMode } from "@/lib/storage";
 export type DataSource = "none" | "sample" | "upload";
 
-/** What is remembered in this browser: raw CSV text, re-checked on every load. */
-interface Stored {
-  base: "none" | "sample";
-  uploads: Array<{ name: string; mode: UploadMode; text: string }>;
-}
-
-const STORAGE_KEY = "ab-dashboard:data:v1";
 const EMPTY: Dataset = { rows: [], errors: [], warnings: [], sourceLabel: "" };
 
 interface DataContextValue {
   /** False until the browser's saved data has been read (avoids a flash of the empty state). */
   ready: boolean;
+  /** 0 to 1 while saved data is being restored after a reload; null otherwise. */
+  restoring: number | null;
   dataset: Dataset;
   source: DataSource;
-  /** Set when the data couldn't be remembered (e.g. browser storage is full or blocked). */
-  notSaved: boolean;
+  /** Where the data was saved, or null when the browser refused (it will be gone after a reload). */
+  savedIn: SavedIn | "not-yet";
   sample: Dataset;
   tests: TestSummary[];
   defs: MetricDefinition[];
@@ -39,16 +36,15 @@ interface DataContextValue {
   quality: ReturnType<typeof qualityChecks>;
   labelOf: (key: string) => string;
   loadSample: () => void;
-  /** Returns an error message, or null when the upload worked. */
-  upload: (text: string, fileName: string, mode: UploadMode) => string | null;
+  /** Resolves to an error message, or null when the upload worked. */
+  upload: (text: string, fileName: string, mode: UploadMode, onProgress?: OnProgress) => Promise<string | null>;
   clear: () => void;
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
 
-/** Apply one uploaded CSV to the current data. Pure, so saved uploads replay identically. */
-function applyUpload(current: Dataset, text: string, fileName: string, mode: UploadMode): { dataset: Dataset; errorCount: number } | { error: string } {
-  const parsed = parseAbCsv(text);
+/** Apply one parsed CSV to the current data. Pure, so saved uploads replay identically. */
+function applyUpload(current: Dataset, parsed: ParseResult, fileName: string, mode: UploadMode): { dataset: Dataset; errorCount: number } | { error: string } {
   const prefix = (issues: ParseIssue[]) => issues.map((i) => ({ ...i, message: `[${fileName}] ${i.message}` }));
   if (!parsed.rows.length) return { error: parsed.errors[0]?.message ?? "No valid rows found in that file." };
 
@@ -81,36 +77,6 @@ function applyUpload(current: Dataset, text: string, fileName: string, mode: Upl
   };
 }
 
-function readStored(): Stored | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as Stored;
-    // Shape check only: the CSV text itself goes through full validation again.
-    if ((v.base !== "none" && v.base !== "sample") || !Array.isArray(v.uploads)) return null;
-    const ok = v.uploads.every((u) => typeof u?.name === "string" && typeof u?.text === "string" && (u.mode === "replace" || u.mode === "append"));
-    return ok ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Returns false if the browser refused to save (full, blocked, private mode). */
-function writeStored(v: Stored | null): boolean {
-  try {
-    if (v) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(v));
-    else window.localStorage.removeItem(STORAGE_KEY);
-    return true;
-  } catch {
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-    return false;
-  }
-}
-
 /**
  * Holds the dashboard's data. A first visit shows the sample data; the visitor
  * can upload CSVs or clear it. Uploads never leave the browser: the last choice is
@@ -118,47 +84,62 @@ function writeStored(v: Stored | null): boolean {
  */
 export function DataProvider({ sample, children }: { sample: Dataset; children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [restoring, setRestoring] = useState<number | null>(null);
   const [dataset, setDataset] = useState<Dataset>(EMPTY);
   const [stored, setStored] = useState<Stored>({ base: "none", uploads: [] });
-  const [notSaved, setNotSaved] = useState(false);
+  const [savedIn, setSavedIn] = useState<SavedIn | "not-yet">("not-yet");
 
-  // Restore the last data used in this browser, re-validating every saved file.
+  // Restore the last data used in this browser, re-checking every saved file in the background.
   useEffect(() => {
-    const saved = readStored();
-    if (saved) {
+    let cancelled = false;
+    (async () => {
+      const saved = await readStored();
+      if (cancelled) return;
+      if (!saved) {
+        // First visit: show the sample data straight away (not saved, so the
+        // browser only remembers choices the visitor actually made).
+        setDataset(sample);
+        setStored({ base: "sample", uploads: [] });
+        setReady(true);
+        return;
+      }
       let data = saved.base === "sample" ? sample : EMPTY;
-      for (const u of saved.uploads) {
-        const r = applyUpload(data, u.text, u.name, u.mode);
+      const n = saved.uploads.length;
+      if (n) setRestoring(0);
+      for (const [i, u] of saved.uploads.entries()) {
+        const parsed = await parseInBackground(u.text, (f) => !cancelled && setRestoring((i + f) / n));
+        if (cancelled) return;
+        const r = applyUpload(data, parsed, u.name, u.mode);
         if ("dataset" in r) data = r.dataset;
       }
       setDataset(data);
       setStored(saved);
-    } else {
-      // First visit: show the sample data straight away (not saved, so the
-      // browser only remembers choices the visitor actually made).
-      setDataset(sample);
-      setStored({ base: "sample", uploads: [] });
-    }
-    setReady(true);
+      setRestoring(null);
+      setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [sample]);
 
-  const persist = useCallback((next: Stored) => {
+  const persist = useCallback(async (next: Stored) => {
     setStored(next);
-    setNotSaved(!writeStored(next));
+    setSavedIn(await writeStored(next));
   }, []);
 
   const loadSample = useCallback(() => {
     setDataset(sample);
-    persist({ base: "sample", uploads: [] });
+    void persist({ base: "sample", uploads: [] });
   }, [sample, persist]);
 
   const upload = useCallback(
-    (text: string, fileName: string, mode: UploadMode): string | null => {
-      const r = applyUpload(dataset, text, fileName, mode);
+    async (text: string, fileName: string, mode: UploadMode, onProgress?: OnProgress): Promise<string | null> => {
+      const parsed = await parseInBackground(text, onProgress);
+      const r = applyUpload(dataset, parsed, fileName, mode);
       if ("error" in r) return r.error;
       setDataset(r.dataset);
       const entry = { name: fileName, mode, text };
-      persist(mode === "replace" || !dataset.rows.length ? { base: "none", uploads: [entry] } : { ...stored, uploads: [...stored.uploads, entry] });
+      await persist(mode === "replace" || !dataset.rows.length ? { base: "none", uploads: [entry] } : { ...stored, uploads: [...stored.uploads, entry] });
       return r.errorCount ? `Uploaded with ${r.errorCount} row error(s). See Data checks.` : null;
     },
     [dataset, stored, persist],
@@ -167,7 +148,7 @@ export function DataProvider({ sample, children }: { sample: Dataset; children: 
   const clear = useCallback(() => {
     // Saved as an explicit "no data" choice, so a reload doesn't bring the sample back.
     setDataset(EMPTY);
-    persist({ base: "none", uploads: [] });
+    void persist({ base: "none", uploads: [] });
   }, [persist]);
 
   const source: DataSource = !dataset.rows.length ? "none" : stored.uploads.length ? "upload" : "sample";
@@ -180,8 +161,8 @@ export function DataProvider({ sample, children }: { sample: Dataset; children: 
   const labelOf = useCallback((k: string) => defs.find((d) => d.key === k)?.label ?? humanize(k), [defs]);
 
   const value = useMemo(
-    () => ({ ready, dataset, source, notSaved, sample, tests, defs, index, quality, labelOf, loadSample, upload, clear }),
-    [ready, dataset, source, notSaved, sample, tests, defs, index, quality, labelOf, loadSample, upload, clear],
+    () => ({ ready, restoring, dataset, source, savedIn, sample, tests, defs, index, quality, labelOf, loadSample, upload, clear }),
+    [ready, restoring, dataset, source, savedIn, sample, tests, defs, index, quality, labelOf, loadSample, upload, clear],
   );
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

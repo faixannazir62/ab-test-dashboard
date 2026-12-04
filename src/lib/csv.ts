@@ -2,8 +2,8 @@ import Papa from "papaparse";
 import type { DataRow, ParseIssue, ParseResult, ValueFormat } from "./types";
 
 /** Hard limits so a malformed or hostile file cannot freeze the browser/server. */
-export const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const MAX_ROWS = 50_000;
+export const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_ROWS = 250_000; // a 25 MB file is about 180,000 rows
 const MAX_FIELD_LENGTH = 300;
 
 export const REQUIRED_COLUMNS = [
@@ -57,7 +57,10 @@ function parseBool(raw: string): boolean | undefined {
  * - Invalid rows are skipped and reported as errors; suspicious-but-usable
  *   rows are kept and reported as warnings. Nothing is silently dropped.
  */
-export function parseAbCsv(text: string): ParseResult {
+/** Called while rows are checked, for a progress bar: rows done so far and the total. */
+export type ParseProgress = (done: number, total: number) => void;
+
+export function parseAbCsv(text: string, onProgress?: ParseProgress): ParseResult {
   const errors: ParseIssue[] = [];
   const warnings: ParseIssue[] = [];
   const rows: DataRow[] = [];
@@ -97,7 +100,9 @@ export function parseAbCsv(text: string): ParseResult {
   const rowLines: number[] = []; // source line of each accepted row (for overlap warnings)
   let dataRowCount = 0;
 
+  const total = parsed.data.length - headerIdx - 1;
   for (let i = headerIdx + 1; i < parsed.data.length; i++) {
+    if (onProgress && (i - headerIdx) % 10_000 === 0) onProgress(i - headerIdx, total);
     const raw = parsed.data[i];
     const line = i + 1;
     if (!raw || raw.every((c) => c.trim() === "")) continue;
@@ -184,6 +189,7 @@ export function parseAbCsv(text: string): ParseResult {
     rowLines.push(line);
   }
 
+  onProgress?.(total, total);
   warnings.push(...overlapWarnings(rows, rowLines));
 
   if (parsed.errors.length) {

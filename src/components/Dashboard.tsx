@@ -47,7 +47,7 @@ const ALL = "ALL";
  * opens; otherwise it's one click away in the header.
  */
 export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }) {
-  const { ready, tests } = useData();
+  const { ready, restoring, tests } = useData();
   const [uploadOpen, setUploadOpen] = useState(false);
   const empty = tests.length === 0;
 
@@ -59,7 +59,21 @@ export function Dashboard({ initialFilters }: { initialFilters: InitialFilters }
   const dialog = <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />;
 
   const content = !ready ? (
-    <p className="py-16 text-center text-sm text-muted" aria-live="polite">Loading your data…</p>
+    <div className="mx-auto max-w-sm py-16 text-center" role="status" aria-live="polite">
+      <p className="text-sm text-muted">{restoring !== null ? "Loading your saved data…" : "Loading your data…"}</p>
+      {restoring !== null && (
+        <div
+          className="mt-3 h-1.5 overflow-hidden rounded-full bg-neutral-soft"
+          role="progressbar"
+          aria-label="Loading your saved data"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(restoring * 100)}
+        >
+          <div className="h-full rounded-full bg-good transition-[width] duration-150 ease-out" style={{ width: `${Math.max(4, Math.round(restoring * 100))}%` }} />
+        </div>
+      )}
+    </div>
   ) : empty ? (
     <section aria-labelledby="no-data" className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
       <h2 id="no-data" className="text-lg font-semibold text-ink">No test data yet</h2>

@@ -583,3 +583,98 @@ describe("date filter (whole reporting periods only)", () => {
     expect(coveredRange(test, { from: "2026-01-14", to: "2026-01-25" })).toEqual({ from: "2026-01-19", to: "2026-01-25" });
   });
 });
+
+describe("big uploads", () => {
+  it("allows 25 MB files and reports progress while checking rows", async () => {
+    const { MAX_FILE_BYTES, MAX_ROWS } = await import("../csv");
+    expect(MAX_FILE_BYTES).toBe(25 * 1024 * 1024);
+    expect(MAX_ROWS).toBeGreaterThanOrEqual(200_000);
+    const lines = ["test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format"];
+    for (let i = 0; i < 25_000; i++) lines.push(`T,T,V${i % 2},US,2026-10-01,2026-10-01,m${i},1,integer`);
+    const seen: Array<[number, number]> = [];
+    const p = parseAbCsv(lines.join("\n"), (done, total) => seen.push([done, total]));
+    expect(p.rows.length).toBe(25_000);
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.at(-1)).toEqual([25_000, 25_000]);
+    expect(seen.every(([d, t], i) => d <= t && (i === 0 || d >= seen[i - 1][0]))).toBe(true);
+  });
+
+  it("data checks stay fast on a large file (built once per test, not per segment)", () => {
+    const lines = ["test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format"];
+    // 10 variants × 6 markets × 90 days × 4 metrics = 21,600 rows, 5,400 segments (took ~3 s before the fix).
+    for (const v of ["Control", "B", "C", "D", "E", "F", "G", "H", "I", "J"]) for (const m of ["US", "GB", "CA", "AU", "DE", "FR"]) for (let d = 1; d <= 90; d++) {
+      const day = `2026-${d <= 31 ? "10" : d <= 61 ? "11" : "12"}-${String(d <= 31 ? d : d <= 61 ? d - 31 : d - 61).padStart(2, "0")}`;
+      lines.push(`T,T,${v},${m},${day},${day},sessions,1000,integer`, `T,T,${v},${m},${day},${day},purchases,40,integer`);
+      lines.push(`T,T,${v},${m},${day},${day},add_to_cart,150,integer`, `T,T,${v},${m},${day},${day},checkout_started,90,integer`);
+    }
+    const p = parseAbCsv(lines.join("\n"));
+    expect(p.errors).toEqual([]);
+    const d = buildMetricDefinitions(p.rows);
+    const start = performance.now();
+    const issues = qualityChecks(buildIndex(p.rows), d);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(issues.filter((q) => q.severity === "warning")).toEqual([]);
+  });
+});
+
+describe("saving data in the browser (localStorage up to 5 MB, IndexedDB above)", () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+    };
+  };
+  const g = globalThis as unknown as { window?: unknown };
+
+  it("keeps a small upload in localStorage and reads it back", async () => {
+    const { writeStored, readStored } = await import("../storage");
+    const ls = mem();
+    g.window = { localStorage: ls };
+    try {
+      const v = { base: "none" as const, uploads: [{ name: "a.csv", mode: "replace" as const, text: "x".repeat(1000) }] };
+      expect(await writeStored(v)).toBe("localStorage");
+      expect(await readStored()).toEqual(v);
+    } finally {
+      delete g.window;
+    }
+  });
+
+  it("sends anything over 5 MB to IndexedDB, and says so when it can't be saved", async () => {
+    const { writeStored, readStored, LOCAL_LIMIT_BYTES } = await import("../storage");
+    const ls = mem();
+    let tried = false;
+    ls.setItem = (k: string, v: string) => {
+      if (v.length > 1000) tried = true; // must not try localStorage for a big file
+    };
+    g.window = { localStorage: ls };
+    try {
+      // No IndexedDB in this test environment, so the save fails cleanly.
+      const v = { base: "none" as const, uploads: [{ name: "big.csv", mode: "replace" as const, text: "x".repeat(LOCAL_LIMIT_BYTES + 1) }] };
+      expect(await writeStored(v)).toBeNull();
+      expect(tried).toBe(false);
+      expect(await readStored()).toBeNull();
+    } finally {
+      delete g.window;
+    }
+  });
+
+  it("falls back to IndexedDB when localStorage is full", async () => {
+    const { writeStored } = await import("../storage");
+    const ls = mem();
+    const setItem = ls.setItem;
+    ls.setItem = (k: string, v: string) => {
+      if (v.length > 100) throw new Error("QuotaExceededError");
+      setItem(k, v);
+    };
+    g.window = { localStorage: ls };
+    try {
+      const v = { base: "none" as const, uploads: [{ name: "a.csv", mode: "replace" as const, text: "x".repeat(1000) }] };
+      // localStorage refuses, IndexedDB is missing here: reported as not saved, never thrown.
+      expect(await writeStored(v)).toBeNull();
+    } finally {
+      delete g.window;
+    }
+  });
+});
