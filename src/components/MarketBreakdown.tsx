@@ -3,7 +3,7 @@ import { computeMetric, relativeLift, type DataIndex, type Segment } from "@/lib
 import { formatValue } from "@/lib/format";
 import type { MetricDefinition } from "@/lib/types";
 import { Select } from "./Select";
-import { cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
+import { Badge, cx, FieldLabel, LiftBadge, Panel, PanelHeader } from "./ui";
 
 interface Props {
   index: DataIndex;
@@ -17,10 +17,17 @@ interface Props {
   metricKey: string;
   onMetricChange: (key: string) => void;
   labelOf: (k: string) => string;
+  /** The Market filter: one market, or null for all. Its row is highlighted because it matches the table above. */
+  selected: string | null;
 }
 
 /** One metric, broken down by market, so blended totals can be sanity-checked. */
-export function MarketBreakdown({ index, testId, markets, segments, variants, baseline, defs, metricKey, onMetricChange, labelOf }: Props) {
+/**
+ * Always lists every market, whatever the Market filter: the point is to compare
+ * them. The row that matches the table above (the selected market, or "All
+ * markets") is highlighted.
+ */
+export function MarketBreakdown({ index, testId, markets, segments, variants, baseline, defs, metricKey, onMetricChange, labelOf, selected }: Props) {
   const def = defs.find((d) => d.key === metricKey) ?? defs[0];
 
   const table = useMemo(() => {
@@ -41,7 +48,11 @@ export function MarketBreakdown({ index, testId, markets, segments, variants, ba
       <PanelHeader
         id="by-market"
         title="By market"
-        subtitle="One metric in each market. The last row is the combined figure used when all markets are selected."
+        subtitle={
+          selected
+            ? `${selected} is highlighted. The other markets are listed too, so you can compare them.`
+            : "Every market side by side, with all markets combined in the last row."
+        }
         actions={
           <div className="w-full sm:w-64">
             <FieldLabel id="breakdown-metric-label">Metric</FieldLabel>
@@ -60,19 +71,31 @@ export function MarketBreakdown({ index, testId, markets, segments, variants, ba
             </tr>
           </thead>
           <tbody>
-            {table.map((row) => (
-              <tr key={row.label} className={cx("border-b border-line last:border-0", row.total && "bg-surface")}>
-                <th scope="row" className={cx("px-5 py-3 text-left text-ink", row.total ? "font-semibold" : "font-medium")}>{row.label}</th>
-                {row.cells.map((c, i) => (
-                  <td key={variants[i]} className="px-4 py-3" title={c.method}>
+            {table.map((row) => {
+              const current = selected ? row.label === selected && !row.total : row.total;
+              return (
+                <tr
+                  key={row.label}
+                  aria-current={current ? "true" : undefined}
+                  className={cx("border-b border-line last:border-0", current && "bg-canvas shadow-[inset_3px_0_0_var(--color-ink)]")}
+                >
+                  <th scope="row" className={cx("px-5 py-3 text-left text-ink", row.total ? "font-semibold" : "font-medium")}>
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className={cx("text-ink", row.total && "font-semibold")}>{formatValue(c.value, def.format)}</span>
-                      {c.lift !== undefined && <LiftBadge lift={c.lift} higherIsBetter={def.higherIsBetter} neutral={def.aggregation.kind === "sum"} />}
+                      {row.label}
+                      {current && <Badge>Shown above</Badge>}
                     </span>
-                  </td>
-                ))}
-              </tr>
-            ))}
+                  </th>
+                  {row.cells.map((c, i) => (
+                    <td key={variants[i]} className="px-4 py-3" title={c.method}>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className={cx("text-ink", row.total && "font-semibold")}>{formatValue(c.value, def.format)}</span>
+                        {c.lift !== undefined && <LiftBadge lift={c.lift} higherIsBetter={def.higherIsBetter} neutral={def.aggregation.kind === "sum"} />}
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

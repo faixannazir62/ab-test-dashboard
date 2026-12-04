@@ -400,6 +400,7 @@ function Results({ initialFilters }: { initialFilters: InitialFilters }) {
         metricKey={breakdownMetric}
         onMetricChange={setBreakdownMetric}
         labelOf={labelOf}
+        selected={safeMarket === ALL ? null : safeMarket}
       />
     </div>
   );
