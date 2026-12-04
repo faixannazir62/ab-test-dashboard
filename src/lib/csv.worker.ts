@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { parseAbCsv } from "./csv";
+import { packRows } from "./row-transfer";
 
 /**
  * Parses and checks a CSV off the main thread, so a 25 MB file never freezes
@@ -15,7 +16,9 @@ self.onmessage = (e: MessageEvent<{ text: string }>) => {
         self.postMessage({ progress: total ? done / total : 1 });
       }
     });
-    self.postMessage({ result });
+    // Rows go over in compact form: copying them as objects would block the page.
+    const { packed, transfer } = packRows(result.rows);
+    self.postMessage({ result: { packed, errors: result.errors, warnings: result.warnings } }, { transfer });
   } catch (err) {
     self.postMessage({ error: err instanceof Error ? err.message : "The file couldn't be read." });
   }

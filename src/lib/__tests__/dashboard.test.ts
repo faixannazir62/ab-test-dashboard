@@ -17,6 +17,7 @@ import {
 import { formatLift, formatValue } from "../format";
 import { conversionByMarket, conversionOverTime } from "../chart-data";
 import { variantStyle, variantStyles } from "../variant-colors";
+import { packRows, unpackRows } from "../row-transfer";
 
 const csv = readFileSync(path.join(__dirname, "../../../data/ab-test-data.csv"), "utf8");
 const parsed = parseAbCsv(csv);
@@ -587,6 +588,21 @@ describe("date filter (whole reporting periods only)", () => {
 });
 
 describe("big uploads", () => {
+  it("rows sent from the background worker in compact form come back identical", () => {
+    const extra = parseAbCsv(
+      "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format,metric_label,aggregation,higher_is_better\n" +
+        "X1,X,Control,US,2026-11-01,2026-11-07,refund_rate,0.02,rate,Refund rate,weighted_mean:sessions,false\n" +
+        "X1,X,B,US,2026-11-01,2026-11-07,bounce_rate,0.4,rate,,,yes",
+    ).rows;
+    const rows = [...parsed.rows, ...extra];
+    const back = unpackRows(structuredClone(packRows(rows).packed));
+    expect(back).toEqual(rows);
+    expect(back.map((r) => Object.keys(r).join())).toEqual(rows.map((r) => Object.keys(r).join()));
+    expect(back.at(-2)!.higherIsBetter).toBe(false);
+    expect(back.at(-1)!.higherIsBetter).toBe(true);
+    expect(back[0].metricLabel).toBeUndefined();
+  });
+
   it("allows 25 MB files and reports progress while checking rows", async () => {
     const { MAX_FILE_BYTES, MAX_ROWS } = await import("../csv");
     expect(MAX_FILE_BYTES).toBe(25 * 1024 * 1024);
@@ -732,6 +748,43 @@ describe("Result summary chart", () => {
     // Only US: GB's day is left out.
     const us = conversionOverTime(idx, t.id, t.variants, t.segments, ["US"], d, lab);
     expect(us[1].points.map((x) => x.rate)).toEqual([12 / 400, 20 / 400]);
+  });
+
+  it("running totals equal computeMetric at every date, also when a day is missing purchases", () => {
+    const H = "test_id,test_name,variant,market_group,period_start,period_end,metric,value,value_format";
+    const lines = [H];
+    let n = 7;
+    const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
+    for (let day = 1; day <= 20; day++) {
+      const d = `2026-11-${String(day).padStart(2, "0")}`;
+      for (const v of ["Control", "B", "C"])
+        for (const m of ["US", "GB"]) {
+          const sessions = 200 + Math.floor(rnd() * 300);
+          lines.push(`R1,Random,${v},${m},${d},${d},sessions,${sessions},integer`);
+          lines.push(`R1,Random,${v},${m},${d},${d},conversion_rate,0.04,rate`);
+          // C has no purchases on day 9 in GB: that point must use the fallback.
+          if (!(v === "C" && m === "GB" && day === 9)) lines.push(`R1,Random,${v},${m},${d},${d},purchases,${Math.floor(sessions * rnd() * 0.08)},integer`);
+        }
+    }
+    const p = parseAbCsv(lines.join("\n"));
+    expect(p.errors).toEqual([]);
+    const d = buildMetricDefinitions(p.rows);
+    const idx = buildIndex(p.rows);
+    const t = listTests(p.rows)[0];
+    const lab = (k: string) => k;
+    for (const markets of [t.markets, ["GB"]]) {
+      const series = conversionOverTime(idx, t.id, t.variants, t.segments, markets, d, lab);
+      expect(series).toHaveLength(20);
+      for (const point of series) {
+        const segs = t.segments.filter((s) => markets.includes(s.market) && s.end <= point.date).map((s) => s.id);
+        for (const x of point.points) {
+          const rate = d.find((m) => m.key === "conversion_rate")!;
+          expect(x.rate).toBe(computeMetric(idx, t.id, x.variant, segs, rate, lab).value);
+          expect(x.sessions).toBe(computeMetric(idx, t.id, x.variant, segs, d.find((m) => m.key === "sessions")!, lab).value);
+          expect(x.purchases).toBe(computeMetric(idx, t.id, x.variant, segs, d.find((m) => m.key === "purchases")!, lab).value);
+        }
+      }
+    }
   });
 
   it("each variant keeps its colour whatever the filters, and no two of the first 10 look the same", () => {

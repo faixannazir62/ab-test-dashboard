@@ -1,5 +1,6 @@
 import { parseAbCsv } from "./csv";
-import type { ParseResult } from "./types";
+import { unpackRows, type PackedRows } from "./row-transfer";
+import type { ParseIssue, ParseResult } from "./types";
 
 /** 0 to 1, for a progress bar. */
 export type OnProgress = (fraction: number) => void;
@@ -16,10 +17,11 @@ export function parseInBackground(text: string, onProgress?: OnProgress): Promis
     return Promise.resolve(parseAbCsv(text, (done, total) => onProgress?.(total ? done / total : 1)));
   }
   return new Promise<ParseResult>((resolve, reject) => {
-    worker.onmessage = (e: MessageEvent<{ progress?: number; result?: ParseResult; error?: string }>) => {
+    worker.onmessage = (e: MessageEvent<{ progress?: number; result?: { packed: PackedRows; errors: ParseIssue[]; warnings: ParseIssue[] }; error?: string }>) => {
       if (e.data.progress !== undefined) return onProgress?.(e.data.progress);
       worker.terminate();
-      if (e.data.result) resolve(e.data.result);
+      const r = e.data.result;
+      if (r) resolve({ rows: unpackRows(r.packed), errors: r.errors, warnings: r.warnings });
       else reject(new Error(e.data.error ?? "The file couldn't be read."));
     };
     worker.onerror = (e) => {
