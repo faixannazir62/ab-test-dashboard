@@ -153,8 +153,9 @@ function TestDetails({ dates, shortRange, marketLabel, srm, sessions, variantCou
           <div className={row}>
             <dt className="text-xs text-muted">Traffic split</dt>
             <dd className="mt-1">
+              {/* Just the fact, no advice: some brands split traffic unevenly on purpose (e.g. 80/20). Same colour as "Watch". */}
               <Badge tone={srm.mismatch ? "warn" : "good"} title={`Chi-square test against an equal split: χ² = ${srm.chiSquare.toFixed(2)}, ${formatP(srm.pValue)}`}>
-                {srm.mismatch ? "Uneven: check how visitors were assigned" : "Even"}
+                {srm.mismatch ? "Uneven" : "Even"}
               </Badge>
             </dd>
           </div>
